@@ -3,6 +3,14 @@ from restaurante.infrastructure.models.mesa_model import MesaModel
 
 
 class PedidoModel(models.Model):
+    ESTADOS = [
+        ("abierto", "Abierto"),
+        ("en_cocina", "En cocina"),
+        ("servido", "Servido"),
+        ("pagado", "Pagado"),
+        ("anulado", "Anulado"),
+    ]
+
     id_pedido = models.AutoField(primary_key=True, db_column="id_pedido")
     mesa = models.ForeignKey(
         MesaModel,
@@ -13,7 +21,12 @@ class PedidoModel(models.Model):
     fecha = models.DateTimeField(db_column="fecha")
     propina = models.DecimalField(max_digits=10, decimal_places=2, db_column="propina")
     total = models.DecimalField(max_digits=10, decimal_places=2, db_column="total")
-    estado = models.CharField(max_length=20, db_column="estado")
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADOS,
+        default="abierto",
+        db_column="estado",
+    )
 
     class Meta:
         managed = False

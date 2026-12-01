@@ -53,6 +53,7 @@ def get_pedido_use_cases() -> PedidoUseCases:
         get_pedido_repository(),
         get_mesa_repository(),
         get_detalle_pedido_repository(),
+        get_plato_repository(),
     )
 
 

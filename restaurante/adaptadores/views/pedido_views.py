@@ -1,13 +1,15 @@
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
 from restaurante.application.exceptions import RestauranteApplicationError
 from restaurante.infrastructure.di import get_pedido_use_cases
 from restaurante.adaptadores.http_errors import responder_error_aplicacion
 from restaurante.adaptadores.permissions import EsPersonalRestaurante
 from restaurante.adaptadores.serializers.pedido_serializer import (
     PedidoCrearSerializer,
-    PedidoActualizarSerializer,
+    PedidoEstadoSerializer,
+    PedidoPropinaSerializer,
     PedidoRespuestaSerializer,
 )
 
@@ -26,9 +28,11 @@ class PedidoListCreateView(APIView):
         datos = serializer.validated_data
 
         try:
-            pedido = get_pedido_use_cases().crear(
+            pedido = get_pedido_use_cases().crear_con_detalle(
                 numero_mesa=datos["numero_mesa"],
                 garzon=datos["garzon"],
+                items=datos["items"],
+                porcentaje_propina=datos["porcentaje_propina"],
             )
             return Response(
                 PedidoRespuestaSerializer(pedido).data,
@@ -51,18 +55,14 @@ class PedidoDetailView(APIView):
         except RestauranteApplicationError as exc:
             return responder_error_aplicacion(exc)
 
-    def put(self, request, id_pedido: int):
-        serializer = PedidoActualizarSerializer(data=request.data)
+    def patch(self, request, id_pedido: int):
+        serializer = PedidoEstadoSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        datos = serializer.validated_data
 
         try:
-            pedido = get_pedido_use_cases().actualizar(
+            pedido = get_pedido_use_cases().cambiar_estado(
                 id_pedido=id_pedido,
-                numero_mesa=datos["numero_mesa"],
-                garzon=datos["garzon"],
-                propina=datos["propina"],
-                estado=datos["estado"],
+                nuevo_estado=serializer.validated_data["estado"],
             )
             return Response(
                 PedidoRespuestaSerializer(pedido).data,
@@ -79,16 +79,17 @@ class PedidoDetailView(APIView):
             return responder_error_aplicacion(exc)
 
 
-class PedidoCerrarView(APIView):
-    """Cierra un pedido abierto y calcula el 10% de propina sugerida."""
-
+class PedidoPropinaView(APIView):
     permission_classes = [EsPersonalRestaurante]
 
-    def post(self, request, id_pedido: int):
-        propina_sugerida = bool(request.data.get("propina_sugerida", True))
+    def patch(self, request, id_pedido: int):
+        serializer = PedidoPropinaSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
         try:
-            pedido = get_pedido_use_cases().cerrar(
-                id_pedido=id_pedido, propina_sugerida=propina_sugerida
+            pedido = get_pedido_use_cases().actualizar_propina(
+                id_pedido=id_pedido,
+                porcentaje_propina=serializer.validated_data["porcentaje_propina"],
             )
             return Response(
                 PedidoRespuestaSerializer(pedido).data,

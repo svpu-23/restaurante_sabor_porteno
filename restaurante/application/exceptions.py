@@ -74,3 +74,18 @@ class DetallePedidoNoEncontradoError(RestauranteApplicationError):
 
 class DetallePedidoDuplicadoError(RestauranteApplicationError):
     pass
+
+
+class MesaConPedidoActivoError(RestauranteApplicationError):
+    """La mesa ya tiene un pedido abierto, en cocina o servido."""
+    pass
+
+
+class TransicionEstadoInvalidaError(RestauranteApplicationError):
+    """Se intenta cambiar un pedido a un estado no permitido por la transición."""
+    pass
+
+
+class PropinaFueraDeRangoError(RestauranteApplicationError):
+    """La propina debe estar entre el 0% y el 20% del subtotal."""
+    pass

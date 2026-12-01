@@ -8,6 +8,9 @@ from restaurante.application.exceptions import (
     PlatoNoEncontradoError,
     PedidoNoEncontradoError,
     DetallePedidoNoEncontradoError,
+    MesaConPedidoActivoError,
+    TransicionEstadoInvalidaError,
+    PropinaFueraDeRangoError,
 )
 
 

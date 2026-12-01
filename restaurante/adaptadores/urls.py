@@ -14,7 +14,7 @@ from restaurante.adaptadores.views.plato_views import PlatoListCreateView, Plato
 from restaurante.adaptadores.views.pedido_views import (
     PedidoListCreateView,
     PedidoDetailView,
-    PedidoCerrarView,
+    PedidoPropinaView,
 )
 from restaurante.adaptadores.views.detalle_pedido_views import (
     DetallePedidoListCreateView,
@@ -44,9 +44,9 @@ urlpatterns = [
     path("pedidos/", PedidoListCreateView.as_view(), name="pedidos-list-create"),
     path("pedidos/<int:id_pedido>/", PedidoDetailView.as_view(), name="pedidos-detail"),
     path(
-        "pedidos/<int:id_pedido>/cerrar/",
-        PedidoCerrarView.as_view(),
-        name="pedidos-cerrar",
+        "pedidos/<int:id_pedido>/propina/",
+        PedidoPropinaView.as_view(),
+        name="pedidos-propina",
     ),
     # CRUD Detalle de Pedido (PK compuesta: id_pedido + codigo_plato)
     path(
