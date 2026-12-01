@@ -4,7 +4,7 @@ from restaurante.infrastructure.models.categoria_plato_model import CategoriaPla
 
 class PlatoModel(models.Model):
     codigo = models.CharField(max_length=20, primary_key=True, db_column="codigo")
-    nombre = models.CharField(max_length=100, db_column="nombre")
+    nombre = models.CharField(max_length=100, unique=True, db_column="nombre")
     categoria = models.ForeignKey(
         CategoriaPlatoModel,
         on_delete=models.DO_NOTHING,

@@ -30,6 +30,7 @@ CREATE TABLE platos (
     precio NUMBER(10,2) NOT NULL,
     disponible NUMBER(1) DEFAULT 1 NOT NULL,
     CONSTRAINT pk_platos PRIMARY KEY (codigo),
+    CONSTRAINT uq_platos_nombre UNIQUE (nombre),
     CONSTRAINT fk_platos_categoria FOREIGN KEY (id_categoria) REFERENCES categorias_plato(id_categoria),
     CONSTRAINT ck_platos_precio CHECK (precio >= 0),
     CONSTRAINT ck_platos_disponible CHECK (disponible IN (0, 1))
