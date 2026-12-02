@@ -77,9 +77,9 @@ DATABASES = {
     },
     'negocio': {
         'ENGINE': 'django.db.backends.oracle',
-        'NAME': f"{os.environ['DB_HOST']}:{os.getenv('DB_PORT', '1521')}/{os.environ['DB_SERVICE']}",
-        'USER': os.environ['DB_USER'],
-        'PASSWORD': os.environ['DB_PASSWORD'],
+        'NAME': f"{os.getenv('DB_HOST', 'localhost')}:{os.getenv('DB_PORT', '1521')}/{os.getenv('DB_SERVICE', 'freepdb1')}",
+        'USER': os.getenv('DB_USER', ''),
+        'PASSWORD': os.getenv('DB_PASSWORD', ''),
         'HOST': '',
         'PORT': '',
         'OPTIONS': {
@@ -136,8 +136,9 @@ REST_FRAMEWORK = {
         "restaurante.adaptadores.authentication.CookieJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
-        "rest_framework.permissions.IsAuthenticated",
+        "restaurante.adaptadores.permissions.EsPersonalRestaurante",
     ),
+    "EXCEPTION_HANDLER": "restaurante.adaptadores.exception_handler.custom_exception_handler",
 }
 
 SIMPLE_JWT = {

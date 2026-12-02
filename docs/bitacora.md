@@ -31,3 +31,10 @@
 * **Reparto de adaptadores REST:**
   * **Vicente Sepúlveda:** `di.py`, casos de uso transaccionales, autenticación `HttpOnly` + CSRF, manejo de errores HTTP y CRUD de `mesas` y `pedidos`.
   * **Benjamín Baeza:** Serializadores y vistas CRUD de `categorias_plato`, `platos` y `detalle_pedido` vía GitHub Desktop.
+
+---
+
+## Semana 4 · Consolidación BackEnd, Pruebas de Roles y Cierre
+* **Manejador global de excepciones (`restaurante/adaptadores/exception_handler.py`):** Captura centralizada de excepciones de aplicación, errores de validación e integridad de base de datos, con respuestas JSON controladas y mensajes genéricos para errores inesperados.
+* **Administración e inicialización (`restaurante/admin.py` e `init_roles`):** Registro en Django Admin de los modelos compatibles y comando `python manage.py init_roles` para crear los grupos `Administrador` y `Garzon` y los usuarios iniciales. `DetallePedidoModel` no se registra porque Django Admin no admite claves primarias compuestas.
+* **Documentación final (`README.md`, `docs/diccionario_datos.md`, `docs/reporte_problema.md`):** Guía de instalación desde cero, endpoints y permisos, diccionario de datos en Markdown, reglas `R1–R3` y reporte técnico del problema.
