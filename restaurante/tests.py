@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.db import DatabaseError, IntegrityError
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from rest_framework.exceptions import ParseError, ValidationError
@@ -48,6 +48,24 @@ class _User:
 
     def __init__(self, *groups):
         self.groups = _Groups(groups)
+
+
+@override_settings(
+    CORS_ALLOWED_ORIGINS=["http://localhost:5500"],
+    CORS_ALLOW_ALL_ORIGINS=False,
+)
+class CorsConfigurationTests(SimpleTestCase):
+    def test_allowed_origin_is_returned_on_preflight_request(self):
+        response = self.client.options(
+            "/api/platos/",
+            HTTP_ORIGIN="http://localhost:5500",
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+        )
+
+        self.assertIn("Access-Control-Allow-Origin", response)
+        self.assertEqual(
+            response["Access-Control-Allow-Origin"], "http://localhost:5500"
+        )
 
 
 class PedidoRolePermissionTests(SimpleTestCase):
