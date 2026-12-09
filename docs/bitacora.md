@@ -42,3 +42,9 @@
 * **Documentación final (`README.md`, `docs/diccionario_datos.md`, `docs/reporte_problema.md`):** Guía de instalación desde cero, endpoints y permisos, diccionario de datos en Markdown, reglas `R1–R3` y reporte técnico del problema.
 * **Consultas y datos de demostración:** Se agregaron filtros combinables por estado/mesa en pedidos y categoría/disponibilidad en platos, además del comando idempotente `python manage.py init_datos_demo`, que carga mesas, categorías y platos exclusivamente en Oracle (`negocio`).
 * **Permisos y reporte:** El `Garzon` puede crear pedidos, editar detalles y avanzar estados operativos; solo `Administrador` puede cobrar, anular, eliminar pedidos, modificar propinas y consultar `GET /api/reportes/ventas/`. El reporte acepta `?fecha=YYYY-MM-DD`, excluye pedidos anulados y agrupa las ventas por categoría junto con el top cinco de platos.
+
+---
+
+## Semana 5 · Configuración API y Serialización
+* **Punto 1 — Configuración DRF y CORS:** Se habilitó el middleware CORS y la lista configurable de orígenes permitidos mediante `CORS_ALLOWED_ORIGINS`; DRF declara explícitamente renderers/parsers JSON, autenticación JWT y sesión, permisos por rol y el manejador global de excepciones.
+* **Punto 2 — Serializers y detalle anidado:** Se revisaron los serializers de las cinco entidades principales sin acoplarlos a modelos ORM. Las respuestas de pedidos incluyen sus detalles con código/nombre del plato, cantidad, precio unitario y subtotal; el identificador de detalle representa la clave compuesta pedido/plato.

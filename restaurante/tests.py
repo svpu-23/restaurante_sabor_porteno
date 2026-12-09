@@ -88,7 +88,11 @@ class PedidoRolePermissionTests(SimpleTestCase):
             f"/api/pedidos/1/", data=data, format="json"
         )
         force_authenticate(request, user=user)
-        return view.as_view()(request, id_pedido=1)
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_detalle_pedido_use_cases"
+        ) as get_detalle_use_cases:
+            get_detalle_use_cases.return_value.listar_por_pedido.return_value = []
+            return view.as_view()(request, id_pedido=1)
 
     def test_garzon_cannot_charge_or_void_orders(self):
         from restaurante.adaptadores.views.pedido_views import PedidoDetailView
@@ -237,7 +241,11 @@ class ListFilterTests(SimpleTestCase):
         request = self.factory.get(url, params)
         force_authenticate(request, user=self.admin)
         with patch(use_cases_path, return_value=use_cases):
-            return view.as_view()(request)
+            with patch(
+                "restaurante.adaptadores.views.pedido_views.get_detalle_pedido_use_cases"
+            ) as get_detalle_use_cases:
+                get_detalle_use_cases.return_value.listar_por_pedido.return_value = []
+                return view.as_view()(request)
 
     def test_pedido_filters_can_be_combined(self):
         from restaurante.adaptadores.views.pedido_views import PedidoListCreateView
@@ -300,6 +308,136 @@ class ListFilterTests(SimpleTestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+
+class EntitySerializerTests(SimpleTestCase):
+    def test_entity_serializers_expose_expected_fields(self):
+        from restaurante.adaptadores.serializers.categoria_serializer import (
+            CategoriaPlatoSerializer,
+        )
+        from restaurante.adaptadores.serializers.detalle_pedido_serializer import (
+            DetalleAgregarSerializer,
+            DetalleRespuestaSerializer,
+        )
+        from restaurante.adaptadores.serializers.mesa_serializer import MesaSerializer
+        from restaurante.adaptadores.serializers.pedido_serializer import (
+            PedidoCrearSerializer,
+            PedidoRespuestaSerializer,
+        )
+        from restaurante.adaptadores.serializers.plato_serializer import PlatoSerializer
+
+        expected_fields = (
+            (MesaSerializer, {"numero", "capacidad", "activa"}),
+            (CategoriaPlatoSerializer, {"id_categoria", "nombre"}),
+            (
+                PlatoSerializer,
+                {"codigo", "nombre", "id_categoria", "precio", "disponible"},
+            ),
+            (
+                PedidoCrearSerializer,
+                {"numero_mesa", "garzon", "porcentaje_propina", "items"},
+            ),
+            (
+                PedidoRespuestaSerializer,
+                {
+                    "id_pedido",
+                    "numero_mesa",
+                    "garzon",
+                    "estado",
+                    "propina",
+                    "total",
+                    "fecha",
+                    "detalles",
+                },
+            ),
+            (
+                DetalleAgregarSerializer,
+                {"codigo_plato", "cantidad", "observacion"},
+            ),
+            (
+                DetalleRespuestaSerializer,
+                {
+                    "id_detalle",
+                    "id_pedido",
+                    "codigo_plato",
+                    "nombre_plato",
+                    "cantidad",
+                    "precio_unitario",
+                    "subtotal",
+                    "observacion",
+                },
+            ),
+        )
+        for serializer_class, fields in expected_fields:
+            with self.subTest(serializer=serializer_class.__name__):
+                self.assertEqual(set(serializer_class().fields), fields)
+
+    def test_order_detail_endpoint_returns_nested_line_items(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoDetailView
+
+        pedido = Pedido(
+            id_pedido=7,
+            numero_mesa=3,
+            garzon="Garzon",
+            fecha=None,
+            propina=Decimal("3.00"),
+            total=Decimal("33.00"),
+            estado="abierto",
+        )
+        detalle = DetallePedido(
+            id_pedido=7,
+            codigo_plato="PASTA",
+            cantidad=3,
+            precio_unitario=Decimal("10.00"),
+        )
+        factory = APIRequestFactory()
+        request = factory.get("/api/pedidos/7/")
+        force_authenticate(request, user=_User("Administrador"))
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases"
+        ) as get_pedido_use_cases, patch(
+            "restaurante.adaptadores.views.pedido_views.get_detalle_pedido_use_cases"
+        ) as get_detalle_use_cases, patch(
+            "restaurante.adaptadores.views.pedido_views.get_plato_use_cases"
+        ) as get_plato_use_cases:
+            get_pedido_use_cases.return_value.obtener_por_id.return_value = pedido
+            get_detalle_use_cases.return_value.listar_por_pedido.return_value = [
+                detalle
+            ]
+            get_plato_use_cases.return_value.obtener_por_codigo.return_value = Plato(
+                "PASTA", "Pasta fresca", 1, Decimal("10.00")
+            )
+            response = PedidoDetailView.as_view()(request, id_pedido=7)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            set(response.data),
+            {
+                "id_pedido",
+                "numero_mesa",
+                "garzon",
+                "fecha",
+                "propina",
+                "total",
+                "estado",
+                "detalles",
+            },
+        )
+        self.assertEqual(
+            response.data["detalles"],
+            [
+                {
+                    "id_detalle": "7:PASTA",
+                    "id_pedido": 7,
+                    "codigo_plato": "PASTA",
+                    "nombre_plato": "Pasta fresca",
+                    "cantidad": 3,
+                    "precio_unitario": "10.00",
+                    "subtotal": "30.00",
+                    "observacion": None,
+                }
+            ],
+        )
 
 
 class ReporteVentasTests(SimpleTestCase):

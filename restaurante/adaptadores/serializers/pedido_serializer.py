@@ -2,6 +2,10 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from restaurante.adaptadores.serializers.detalle_pedido_serializer import (
+    DetalleRespuestaSerializer,
+)
+
 
 class PedidoItemEntradaSerializer(serializers.Serializer):
     codigo_plato = serializers.CharField(max_length=20)
@@ -44,9 +48,12 @@ class PedidoPropinaSerializer(serializers.Serializer):
 
 class PedidoRespuestaSerializer(serializers.Serializer):
     id_pedido = serializers.IntegerField(read_only=True)
-    numero_mesa = serializers.IntegerField()
-    garzon = serializers.CharField()
-    fecha = serializers.DateTimeField(allow_null=True)
-    propina = serializers.DecimalField(max_digits=10, decimal_places=2)
-    total = serializers.DecimalField(max_digits=10, decimal_places=2)
-    estado = serializers.CharField()
+    numero_mesa = serializers.IntegerField(read_only=True)
+    garzon = serializers.CharField(read_only=True)
+    fecha = serializers.DateTimeField(allow_null=True, read_only=True)
+    propina = serializers.DecimalField(
+        max_digits=10, decimal_places=2, read_only=True
+    )
+    total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    estado = serializers.CharField(read_only=True)
+    detalles = DetalleRespuestaSerializer(many=True, read_only=True)
