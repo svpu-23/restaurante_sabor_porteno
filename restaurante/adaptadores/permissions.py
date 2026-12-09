@@ -9,13 +9,17 @@ def _tiene_grupo(user, nombres_grupos: tuple[str, ...]) -> bool:
     return user.groups.filter(name__in=nombres_grupos).exists()
 
 
+def es_administrador(user) -> bool:
+    return _tiene_grupo(user, ("Administrador",))
+
+
 class EsAdministrador(BasePermission):
     """Permite acceso solo a usuarios con rol Administrador o superusuario."""
 
     message = "Se requieren permisos de Administrador para realizar esta acción."
 
     def has_permission(self, request, view):
-        return _tiene_grupo(request.user, ("Administrador",))
+        return es_administrador(request.user)
 
 
 class EsPersonalRestaurante(BasePermission):

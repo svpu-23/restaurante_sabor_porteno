@@ -20,6 +20,7 @@ from restaurante.adaptadores.views.detalle_pedido_views import (
     DetallePedidoListCreateView,
     DetallePedidoDetailView,
 )
+from restaurante.adaptadores.views.reporte_views import ReporteVentasView
 
 urlpatterns = [
     # Autenticación HttpOnly + CSRF
@@ -59,4 +60,5 @@ urlpatterns = [
         DetallePedidoDetailView.as_view(),
         name="detalles-detail",
     ),
+    path("reportes/ventas/", ReporteVentasView.as_view(), name="reporte-ventas"),
 ]

@@ -12,6 +12,7 @@ from restaurante.application.use_cases.categoria_use_cases import CategoriaPlato
 from restaurante.application.use_cases.plato_use_cases import PlatoUseCases
 from restaurante.application.use_cases.pedido_use_cases import PedidoUseCases
 from restaurante.application.use_cases.detalle_pedido_use_cases import DetallePedidoUseCases
+from restaurante.application.use_cases.reporte_use_cases import ReporteUseCases
 
 
 # --- Factories de Repositorios ---
@@ -62,4 +63,13 @@ def get_detalle_pedido_use_cases() -> DetallePedidoUseCases:
         get_detalle_pedido_repository(),
         get_pedido_repository(),
         get_plato_repository(),
+    )
+
+
+def get_reporte_use_cases() -> ReporteUseCases:
+    return ReporteUseCases(
+        get_pedido_repository(),
+        get_detalle_pedido_repository(),
+        get_plato_repository(),
+        get_categoria_plato_repository(),
     )

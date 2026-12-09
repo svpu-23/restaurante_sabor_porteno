@@ -1,8 +1,410 @@
+from datetime import date, datetime, time
+from decimal import Decimal
+from unittest.mock import MagicMock, patch
+
 from django.db import DatabaseError, IntegrityError
 from django.test import SimpleTestCase
+from django.utils import timezone
+
 from rest_framework.exceptions import ParseError, ValidationError
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from restaurante.adaptadores.exception_handler import custom_exception_handler
+from restaurante.application.use_cases.reporte_use_cases import ReporteUseCases
+from restaurante.domain.entities.categoria_plato import CategoriaPlato
+from restaurante.domain.entities.detalle_pedido import DetallePedido
+from restaurante.domain.entities.pedido import Pedido
+from restaurante.domain.entities.plato import Plato
+from restaurante.domain.repositories.categoria_plato_repository import (
+    CategoriaPlatoRepository,
+)
+from restaurante.domain.repositories.detalle_pedido_repository import (
+    DetallePedidoRepository,
+)
+from restaurante.domain.repositories.pedido_repository import PedidoRepository
+from restaurante.domain.repositories.plato_repository import PlatoRepository
+
+
+class _GroupQuery:
+    def __init__(self, names, requested_names):
+        self.names = names
+        self.requested_names = requested_names
+
+    def exists(self):
+        return bool(self.names.intersection(self.requested_names))
+
+
+class _Groups:
+    def __init__(self, names):
+        self.names = set(names)
+
+    def filter(self, **kwargs):
+        return _GroupQuery(self.names, kwargs["name__in"])
+
+
+class _User:
+    is_authenticated = True
+    is_superuser = False
+
+    def __init__(self, *groups):
+        self.groups = _Groups(groups)
+
+
+class PedidoRolePermissionTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.garzon = _User("Garzon")
+        self.admin = _User("Administrador")
+        self.pedido = Pedido(
+            id_pedido=1,
+            numero_mesa=2,
+            garzon="Garzon",
+            fecha=None,
+            propina=Decimal("2.00"),
+            total=Decimal("22.00"),
+            estado="servido",
+        )
+
+    def _invoke(self, view, user, method, data=None):
+        request = getattr(self.factory, method)(
+            f"/api/pedidos/1/", data=data, format="json"
+        )
+        force_authenticate(request, user=user)
+        return view.as_view()(request, id_pedido=1)
+
+    def test_garzon_cannot_charge_or_void_orders(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoDetailView
+
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases"
+        ) as get_use_cases:
+            for estado in ("pagado", "anulado"):
+                with self.subTest(estado=estado):
+                    response = self._invoke(
+                        PedidoDetailView, self.garzon, "patch", {"estado": estado}
+                    )
+                    self.assertEqual(response.status_code, 403)
+            get_use_cases.assert_not_called()
+
+    def test_administrator_can_charge_and_void_orders(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoDetailView
+
+        use_cases = MagicMock()
+        use_cases.cambiar_estado.side_effect = lambda id_pedido, nuevo_estado: Pedido(
+            id_pedido=id_pedido,
+            numero_mesa=2,
+            garzon="Garzon",
+            fecha=None,
+            propina=Decimal("2.00"),
+            total=Decimal("22.00"),
+            estado=nuevo_estado,
+        )
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases",
+            return_value=use_cases,
+        ):
+            for estado in ("pagado", "anulado"):
+                with self.subTest(estado=estado):
+                    response = self._invoke(
+                        PedidoDetailView, self.admin, "patch", {"estado": estado}
+                    )
+                    self.assertEqual(response.status_code, 200)
+
+    def test_garzon_can_advance_operational_order_states(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoDetailView
+
+        use_cases = MagicMock()
+        use_cases.cambiar_estado.side_effect = lambda id_pedido, nuevo_estado: Pedido(
+            id_pedido=id_pedido,
+            numero_mesa=2,
+            garzon="Garzon",
+            fecha=None,
+            propina=Decimal("2.00"),
+            total=Decimal("22.00"),
+            estado=nuevo_estado,
+        )
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases",
+            return_value=use_cases,
+        ):
+            for estado in ("en_cocina", "servido"):
+                with self.subTest(estado=estado):
+                    response = self._invoke(
+                        PedidoDetailView, self.garzon, "patch", {"estado": estado}
+                    )
+                    self.assertEqual(response.status_code, 200)
+
+    def test_garzon_cannot_delete_order(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoDetailView
+
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases"
+        ) as get_use_cases:
+            response = self._invoke(PedidoDetailView, self.garzon, "delete")
+        self.assertEqual(response.status_code, 403)
+        get_use_cases.assert_not_called()
+
+    def test_administrator_can_delete_order(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoDetailView
+
+        use_cases = MagicMock()
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases",
+            return_value=use_cases,
+        ):
+            response = self._invoke(PedidoDetailView, self.admin, "delete")
+        self.assertEqual(response.status_code, 204)
+        use_cases.eliminar.assert_called_once_with(1)
+
+    def test_garzon_cannot_modify_tip(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoPropinaView
+
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases"
+        ) as get_use_cases:
+            response = self._invoke(
+                PedidoPropinaView,
+                self.garzon,
+                "patch",
+                {"porcentaje_propina": "10.00"},
+            )
+        self.assertEqual(response.status_code, 403)
+        get_use_cases.assert_not_called()
+
+    def test_administrator_can_modify_tip(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoPropinaView
+
+        use_cases = MagicMock()
+        use_cases.actualizar_propina.return_value = self.pedido
+        with patch(
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases",
+            return_value=use_cases,
+        ):
+            response = self._invoke(
+                PedidoPropinaView,
+                self.admin,
+                "patch",
+                {"porcentaje_propina": "10.00"},
+            )
+        self.assertEqual(response.status_code, 200)
+
+
+class ListFilterTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.admin = _User("Administrador")
+        self.pedidos = [
+            Pedido(
+                id_pedido=1,
+                numero_mesa=2,
+                garzon="Garzon",
+                fecha=None,
+                estado="abierto",
+            ),
+            Pedido(
+                id_pedido=2,
+                numero_mesa=3,
+                garzon="Garzon",
+                fecha=None,
+                estado="servido",
+            ),
+        ]
+        self.platos = [
+            Plato("A", "Plato A", 1, Decimal("10.00"), disponible=True),
+            Plato("B", "Plato B", 2, Decimal("20.00"), disponible=False),
+            Plato("C", "Plato C", 1, Decimal("30.00"), disponible=False),
+        ]
+
+    def _request(self, view, url, params, use_cases_path, use_cases):
+        request = self.factory.get(url, params)
+        force_authenticate(request, user=self.admin)
+        with patch(use_cases_path, return_value=use_cases):
+            return view.as_view()(request)
+
+    def test_pedido_filters_can_be_combined(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoListCreateView
+
+        use_cases = MagicMock()
+        use_cases.listar.return_value = self.pedidos
+        response = self._request(
+            PedidoListCreateView,
+            "/api/pedidos/",
+            {"estado": "abierto", "mesa": "2"},
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases",
+            use_cases,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([pedido["id_pedido"] for pedido in response.data], [1])
+
+    def test_invalid_pedido_state_returns_bad_request(self):
+        from restaurante.adaptadores.views.pedido_views import PedidoListCreateView
+
+        use_cases = MagicMock()
+        use_cases.listar.return_value = self.pedidos
+        response = self._request(
+            PedidoListCreateView,
+            "/api/pedidos/",
+            {"estado": "desconocido"},
+            "restaurante.adaptadores.views.pedido_views.get_pedido_use_cases",
+            use_cases,
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_plato_filters_can_be_combined(self):
+        from restaurante.adaptadores.views.plato_views import PlatoListCreateView
+
+        use_cases = MagicMock()
+        use_cases.listar.return_value = self.platos
+        response = self._request(
+            PlatoListCreateView,
+            "/api/platos/",
+            {"categoria": "1", "disponible": "false"},
+            "restaurante.adaptadores.views.plato_views.get_plato_use_cases",
+            use_cases,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([plato["codigo"] for plato in response.data], ["C"])
+
+    def test_invalid_plato_availability_returns_bad_request(self):
+        from restaurante.adaptadores.views.plato_views import PlatoListCreateView
+
+        use_cases = MagicMock()
+        use_cases.listar.return_value = self.platos
+        response = self._request(
+            PlatoListCreateView,
+            "/api/platos/",
+            {"disponible": "yes"},
+            "restaurante.adaptadores.views.plato_views.get_plato_use_cases",
+            use_cases,
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+class ReporteVentasTests(SimpleTestCase):
+    def setUp(self):
+        self.fecha = date(2026, 3, 15)
+        self.pedido_repo = MagicMock(spec=PedidoRepository)
+        self.detalle_repo = MagicMock(spec=DetallePedidoRepository)
+        self.plato_repo = MagicMock(spec=PlatoRepository)
+        self.categoria_repo = MagicMock(spec=CategoriaPlatoRepository)
+        self.uso = ReporteUseCases(
+            self.pedido_repo,
+            self.detalle_repo,
+            self.plato_repo,
+            self.categoria_repo,
+        )
+
+        fecha_hoy = timezone.make_aware(datetime.combine(self.fecha, time(12)))
+        fecha_ayer = timezone.make_aware(
+            datetime.combine(date(2026, 3, 14), time(12))
+        )
+        self.pedido_repo.listar.return_value = [
+            Pedido(1, "G", fecha=fecha_hoy, id_pedido=1),
+            Pedido(2, "G", fecha=fecha_hoy, estado="pagado", id_pedido=2),
+            Pedido(3, "G", fecha=fecha_hoy, estado="anulado", id_pedido=3),
+            Pedido(4, "G", fecha=fecha_ayer, id_pedido=4),
+        ]
+        detalles_por_pedido = {
+            1: [
+                DetallePedido(1, "PASTA", 2, Decimal("10.00")),
+                DetallePedido(1, "PLATO", 1, Decimal("30.00")),
+            ],
+            2: [
+                DetallePedido(2, "PASTA", 1, Decimal("12.00")),
+                DetallePedido(2, "EMP", 3, Decimal("5.00")),
+            ],
+            3: [DetallePedido(3, "EMP", 50, Decimal("5.00"))],
+            4: [DetallePedido(4, "OTRO", 10, Decimal("2.00"))],
+        }
+        self.detalle_repo.listar_por_pedido.side_effect = (
+            lambda id_pedido: detalles_por_pedido[id_pedido]
+        )
+        self.plato_repo.listar.return_value = [
+            Plato("PASTA", "Pasta", 1, Decimal("10.00")),
+            Plato("PLATO", "Plato", 2, Decimal("30.00")),
+            Plato("EMP", "Empanada", 1, Decimal("5.00")),
+            Plato("OTRO", "Otro", 2, Decimal("2.00")),
+        ]
+        self.categoria_repo.listar.return_value = [
+            CategoriaPlato("Pastas", 1),
+            CategoriaPlato("Fondos", 2),
+        ]
+
+    def test_report_defaults_to_local_date(self):
+        with patch(
+            "restaurante.application.use_cases.reporte_use_cases.timezone.localdate",
+            return_value=self.fecha,
+        ):
+            reporte = self.uso.generar_reporte_ventas()
+
+        self.assertEqual(reporte["fecha"], "2026-03-15")
+
+    def test_admin_gets_sales_report_for_requested_date(self):
+        from restaurante.adaptadores.views.reporte_views import ReporteVentasView
+
+        request = self._authenticated_request(
+            ReporteVentasView, _User("Administrador"), {"fecha": "2026-03-15"}
+        )
+
+        self.assertEqual(request.status_code, 200)
+        self.assertEqual(request.data["fecha"], "2026-03-15")
+        self.assertEqual(
+            request.data["ventas_dia_por_categoria"],
+            [
+                {"categoria": "Pastas", "total_ventas": Decimal("47.00")},
+                {"categoria": "Fondos", "total_ventas": Decimal("30.00")},
+            ],
+        )
+        self.assertEqual(
+            request.data["top_5_platos_mas_pedidos"],
+            [
+                {
+                    "codigo_plato": "PASTA",
+                    "nombre": "Pasta",
+                    "cantidad_pedida": 3,
+                    "total_vendido": Decimal("32.00"),
+                },
+                {
+                    "codigo_plato": "EMP",
+                    "nombre": "Empanada",
+                    "cantidad_pedida": 3,
+                    "total_vendido": Decimal("15.00"),
+                },
+                {
+                    "codigo_plato": "PLATO",
+                    "nombre": "Plato",
+                    "cantidad_pedida": 1,
+                    "total_vendido": Decimal("30.00"),
+                },
+            ],
+        )
+
+    def test_garzon_cannot_get_sales_report(self):
+        from restaurante.adaptadores.views.reporte_views import ReporteVentasView
+
+        with patch(
+            "restaurante.adaptadores.views.reporte_views.get_reporte_use_cases"
+        ) as get_use_cases:
+            response = self._authenticated_request(
+                ReporteVentasView, _User("Garzon"), {}
+            )
+
+        self.assertEqual(response.status_code, 403)
+        get_use_cases.assert_not_called()
+
+    def _authenticated_request(self, view, user, query_params):
+        factory = APIRequestFactory()
+        with patch(
+            "restaurante.adaptadores.views.reporte_views.get_reporte_use_cases",
+            return_value=self.uso,
+        ):
+            request = factory.get("/api/reportes/ventas/", query_params)
+            force_authenticate(request, user=user)
+            return view.as_view()(request)
 
 
 class CustomExceptionHandlerTests(SimpleTestCase):

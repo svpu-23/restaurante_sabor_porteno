@@ -1,11 +1,12 @@
 from rest_framework import status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from restaurante.application.exceptions import RestauranteApplicationError
 from restaurante.infrastructure.di import get_pedido_use_cases
 from restaurante.adaptadores.http_errors import responder_error_aplicacion
-from restaurante.adaptadores.permissions import EsPersonalRestaurante
+from restaurante.adaptadores.permissions import EsPersonalRestaurante, es_administrador
 from restaurante.adaptadores.serializers.pedido_serializer import (
     PedidoCrearSerializer,
     PedidoEstadoSerializer,
@@ -19,6 +20,29 @@ class PedidoListCreateView(APIView):
 
     def get(self, request):
         pedidos = get_pedido_use_cases().listar()
+        estado = request.query_params.get("estado")
+        if estado is not None:
+            estados_validos = {"abierto", "en_cocina", "servido", "pagado", "anulado"}
+            if estado not in estados_validos:
+                raise ValidationError(
+                    {"estado": "Estado inválido. Use uno de los estados permitidos."}
+                )
+            pedidos = [pedido for pedido in pedidos if pedido.estado == estado]
+
+        mesa = request.query_params.get("mesa")
+        if mesa is not None:
+            try:
+                numero_mesa = int(mesa)
+                if numero_mesa < 1:
+                    raise ValueError
+            except ValueError as exc:
+                raise ValidationError(
+                    {"mesa": "Debe ser un número de mesa entero positivo."}
+                ) from exc
+            pedidos = [
+                pedido for pedido in pedidos if pedido.numero_mesa == numero_mesa
+            ]
+
         serializer = PedidoRespuestaSerializer(pedidos, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -58,11 +82,18 @@ class PedidoDetailView(APIView):
     def patch(self, request, id_pedido: int):
         serializer = PedidoEstadoSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        estado_destino = serializer.validated_data["estado"]
+        if estado_destino in {"pagado", "anulado"} and not es_administrador(
+            request.user
+        ):
+            raise PermissionDenied(
+                "Solo un Administrador puede cobrar o anular pedidos."
+            )
 
         try:
             pedido = get_pedido_use_cases().cambiar_estado(
                 id_pedido=id_pedido,
-                nuevo_estado=serializer.validated_data["estado"],
+                nuevo_estado=estado_destino,
             )
             return Response(
                 PedidoRespuestaSerializer(pedido).data,
@@ -72,6 +103,8 @@ class PedidoDetailView(APIView):
             return responder_error_aplicacion(exc)
 
     def delete(self, request, id_pedido: int):
+        if not es_administrador(request.user):
+            raise PermissionDenied("Solo un Administrador puede eliminar pedidos.")
         try:
             get_pedido_use_cases().eliminar(id_pedido)
             return Response(status=status.HTTP_204_NO_CONTENT)
@@ -83,6 +116,8 @@ class PedidoPropinaView(APIView):
     permission_classes = [EsPersonalRestaurante]
 
     def patch(self, request, id_pedido: int):
+        if not es_administrador(request.user):
+            raise PermissionDenied("Solo un Administrador puede modificar la propina.")
         serializer = PedidoPropinaSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 

@@ -1,5 +1,6 @@
 
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from restaurante.application.exceptions import RestauranteApplicationError
@@ -14,6 +15,30 @@ class PlatoListCreateView(APIView):
 
     def get(self, request):
         platos = get_plato_use_cases().listar()
+        categoria = request.query_params.get("categoria")
+        if categoria is not None:
+            try:
+                id_categoria = int(categoria)
+                if id_categoria < 1:
+                    raise ValueError
+            except ValueError as exc:
+                raise ValidationError(
+                    {"categoria": "Debe ser un identificador entero positivo."}
+                ) from exc
+            platos = [
+                plato for plato in platos if plato.id_categoria == id_categoria
+            ]
+
+        disponible = request.query_params.get("disponible")
+        if disponible is not None:
+            valor = disponible.lower()
+            if valor not in {"true", "false"}:
+                raise ValidationError({"disponible": "Use 'true' o 'false'."})
+            esta_disponible = valor == "true"
+            platos = [
+                plato for plato in platos if plato.disponible == esta_disponible
+            ]
+
         serializer = PlatoSerializer(platos, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 

@@ -16,7 +16,7 @@ restaurante/
 ├── application/          # Casos de uso transaccionales y excepciones de negocio
 ├── infrastructure/       # Modelos ORM (managed=False), repositorios, router y di.py
 ├── adaptadores/          # API REST: serializadores, vistas, permisos y autenticación
-└── management/commands/  # Comando init_roles para inicialización automática
+└── management/commands/  # Comandos init_roles e init_datos_demo
 ```
 
 ---
@@ -83,9 +83,12 @@ Ejecutar `sql/01_crear_tablas.sql` en el Worksheet de Oracle FreeSQL para crear 
 ```bash
 python manage.py migrate
 python manage.py init_roles
+python manage.py init_datos_demo
 ```
 
 `init_roles` crea los grupos `Administrador` y `Garzon` y los usuarios `admin_porteno` y `garzon1`. Al crear usuarios nuevos genera contraseñas aleatorias y las muestra una sola vez en la salida. También se pueden definir mediante `INIT_ADMIN_PASSWORD` y `INIT_GARZON_PASSWORD` antes de ejecutar el comando. No restablece contraseñas de usuarios existentes.
+
+`init_datos_demo` crea de forma idempotente cuatro mesas, tres categorías (`Entradas`, `Fondos`, `Postres`) y seis platos en la base Oracle `negocio`. Requiere que las tablas de negocio estén creadas previamente.
 
 7. **Levantar el servidor de desarrollo:**
 
@@ -100,7 +103,7 @@ python manage.py runserver
 * **Autenticación:** el endpoint `/api/auth/login/` emite un JWT que se almacena en la cookie `HttpOnly` `access_token`. Las operaciones de escritura autenticadas validan CSRF; enviar el token recibido desde `/api/auth/csrf/` o en la respuesta de inicio de sesión mediante el encabezado `X-CSRFToken`.
 * **Roles (grupos de Django):**
   * **`Administrador`:** acceso de administración en `/admin/` para el usuario inicial `admin_porteno` (superusuario), y gestión de mesas, categorías, platos, pedidos y detalles.
-  * **`Garzon`:** lectura de mesas y carta; puede crear y gestionar pedidos, detalles, estados y propinas. Recibe `403 Forbidden` si intenta crear, modificar o eliminar mesas, categorías o platos.
+  * **`Garzon`:** lectura de mesas y carta; puede crear pedidos y avanzar sus estados operativos (`abierto -> en_cocina -> servido`). Recibe `403 Forbidden` si intenta cobrar (`pagado`), anular o eliminar pedidos, modificar la propina, gestionar mesas, categorías o platos, o consultar el reporte de ventas.
 * **Usuarios iniciales:** ejecutar `python manage.py init_roles` crea los grupos `Administrador` y `Garzon` y los usuarios `admin_porteno` y `garzon1`, asignados a sus respectivos roles.
 
 ---
@@ -119,24 +122,27 @@ Base local: `http://127.0.0.1:8000`. Los endpoints de negocio requieren autentic
 | `GET`, `PUT`, `DELETE` | `/api/mesas/<numero>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita o elimina una mesa |
 | `GET`, `POST` | `/api/categorias/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Lista o crea categorías de plato |
 | `GET`, `PUT`, `DELETE` | `/api/categorias/<id_categoria>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita o elimina una categoría |
-| `GET`, `POST` | `/api/platos/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Lista o crea platos |
+| `GET`, `POST` | `/api/platos/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Lista o crea platos; filtros GET opcionales `categoria` y `disponible` |
 | `GET`, `PUT`, `DELETE` | `/api/platos/<codigo>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita o elimina un plato |
-| `GET`, `POST` | `/api/pedidos/` | Personal (`Administrador`/`Garzon`) | Lista o crea un pedido junto con su detalle (`items`) |
-| `GET`, `PATCH`, `DELETE` | `/api/pedidos/<id_pedido>/` | Personal (`Administrador`/`Garzon`) | Consulta, cambia el estado o elimina un pedido permitido por las reglas |
-| `PATCH` | `/api/pedidos/<id_pedido>/propina/` | Personal (`Administrador`/`Garzon`) | Actualiza el porcentaje de propina (`0%` a `20%`) |
+| `GET`, `POST` | `/api/pedidos/` | Personal (`Administrador`/`Garzon`) | Lista o crea un pedido junto con su detalle (`items`); filtros GET opcionales `estado` y `mesa` |
+| `GET`, `PATCH`, `DELETE` | `/api/pedidos/<id_pedido>/` | Lectura/transiciones operativas: personal; cobro, anulación y borrado: `Administrador` | Consulta, cambia el estado o elimina un pedido permitido por las reglas |
+| `PATCH` | `/api/pedidos/<id_pedido>/propina/` | `Administrador` | Actualiza el porcentaje de propina (`0%` a `20%`) |
 | `GET`, `POST` | `/api/pedidos/<id_pedido>/detalles/` | Personal (`Administrador`/`Garzon`) | Lista o agrega platos al pedido y recalcula el total |
 | `PUT`, `DELETE` | `/api/pedidos/<id_pedido>/detalles/<codigo_plato>/` | Personal (`Administrador`/`Garzon`) | Actualiza la cantidad o elimina una línea del pedido |
+| `GET` | `/api/reportes/ventas/` | `Administrador` | Reporte diario de ventas por categoría y top 5 de platos; acepta `?fecha=YYYY-MM-DD` |
 
 Para crear un pedido, `POST /api/pedidos/` recibe `numero_mesa`, `garzon`, `porcentaje_propina` (opcional, por defecto `10`) e `items`, una lista de objetos con `codigo_plato`, `cantidad` y `observacion` opcional. El porcentaje de propina permitido va de `0` a `20`.
 
-Para cambiar estado, `PATCH /api/pedidos/<id_pedido>/` recibe `{"estado": "en_cocina"}`. Para actualizar la propina, `PATCH /api/pedidos/<id_pedido>/propina/` recibe `{"porcentaje_propina": "10.00"}`.
+Los filtros de pedidos son combinables: `GET /api/pedidos/?estado=servido&mesa=2`; un estado no admitido o una mesa no numérica responde `400 Bad Request`. Los platos admiten `GET /api/platos/?categoria=2&disponible=true` (también `disponible=false`).
+
+Para cambiar estado, `PATCH /api/pedidos/<id_pedido>/` recibe `{"estado": "en_cocina"}`. El garzón puede avanzar el flujo operativo hasta `servido`; solo el Administrador puede cambiar a `pagado` o `anulado`, eliminar pedidos y modificar la propina. Para actualizarla, `PATCH /api/pedidos/<id_pedido>/propina/` recibe `{"porcentaje_propina": "10.00"}`. El reporte de ventas usa la fecha local actual por defecto y excluye pedidos anulados.
 
 ---
 
 ## 5. Reglas de negocio implementadas (R1–R3)
 
 * **R1 — Pedido único activo por mesa:** una mesa activa solo puede tener un pedido en estado `abierto`, `en_cocina` o `servido`. Intentar crear otro pedido activo para esa mesa devuelve `409 Conflict`.
-* **R2 — Flujo de estados y creación atómica con detalle:** el pedido se crea junto con su lista de platos (`items`) dentro de `transaction.atomic(using="negocio")`. Las transiciones permitidas son `abierto -> en_cocina -> servido -> pagado`; se puede pasar a `anulado` desde cualquier estado no final. `pagado` y `anulado` son estados finales.
+* **R2 — Flujo de estados y creación atómica con detalle:** el pedido se crea junto con su lista de platos (`items`) dentro de `transaction.atomic(using="negocio")`. Las transiciones permitidas son `abierto -> en_cocina -> servido -> pagado`; se puede pasar a `anulado` desde cualquier estado no final. `pagado` y `anulado` son estados finales y solo el Administrador puede cobrar o anular; el garzón conserva las transiciones operativas hasta `servido`.
 * **R3 — Propina e integridad referencial:** la propina se calcula como porcentaje del subtotal y debe estar entre `0%` y `20%`. Se bloquea el borrado de mesas con pedidos, categorías con platos y platos incluidos en pedidos; estos conflictos devuelven `409 Conflict`.
 
 ---
