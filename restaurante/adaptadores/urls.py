@@ -1,4 +1,9 @@
-from django.urls import path
+from django.urls import path, re_path
+from rest_framework import status
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
 from restaurante.adaptadores.views.auth_views import (
     CsrfTokenView,
     LoginView,
@@ -21,6 +26,19 @@ from restaurante.adaptadores.views.detalle_pedido_views import (
     DetallePedidoDetailView,
 )
 from restaurante.adaptadores.views.reporte_views import ReporteVentasView
+
+
+class RutaNoEncontradaView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        return Response(
+            {"detail": "Ruta o recurso API no encontrado."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    post = put = patch = delete = get
+
 
 urlpatterns = [
     # Autenticación HttpOnly + CSRF
@@ -60,5 +78,8 @@ urlpatterns = [
         DetallePedidoDetailView.as_view(),
         name="detalles-detail",
     ),
+    # Reporte de ventas
     path("reportes/ventas/", ReporteVentasView.as_view(), name="reporte-ventas"),
+    # Fallback JSON 404 para rutas inexistentes bajo /api/
+    re_path(r"^.*$", RutaNoEncontradaView.as_view(), name="api-not-found"),
 ]
