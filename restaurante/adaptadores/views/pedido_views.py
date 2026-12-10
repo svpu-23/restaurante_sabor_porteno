@@ -10,6 +10,7 @@ from restaurante.infrastructure.di import (
     get_plato_use_cases,
 )
 from restaurante.adaptadores.http_errors import responder_error_aplicacion
+from restaurante.adaptadores.pagination import paginar_resultados
 from restaurante.adaptadores.permissions import EsPersonalRestaurante, es_administrador
 from restaurante.adaptadores.serializers.detalle_pedido_serializer import (
     detalle_respuesta_data,
@@ -85,8 +86,26 @@ class PedidoListCreateView(APIView):
                     pedido for pedido in pedidos if pedido.numero_mesa == numero_mesa
                 ]
 
+            search = request.query_params.get("search")
+            if search:
+                termino = search.strip().lower()
+                pedidos = [
+                    pedido
+                    for pedido in pedidos
+                    if termino in pedido.garzon.lower()
+                    or termino in pedido.estado.lower()
+                    or termino == str(pedido.id_pedido)
+                ]
+
+            paginado = paginar_resultados(pedidos, request)
+            if isinstance(paginado, dict):
+                paginado["results"] = [
+                    _serializar_pedido(pedido) for pedido in paginado["results"]
+                ]
+                return Response(paginado, status=status.HTTP_200_OK)
+
             return Response(
-                [_serializar_pedido(pedido) for pedido in pedidos],
+                [_serializar_pedido(pedido) for pedido in paginado],
                 status=status.HTTP_200_OK,
             )
         except RestauranteApplicationError as exc:

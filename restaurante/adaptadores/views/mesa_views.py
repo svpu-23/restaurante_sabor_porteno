@@ -1,9 +1,11 @@
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from restaurante.application.exceptions import RestauranteApplicationError
 from restaurante.infrastructure.di import get_mesa_use_cases
 from restaurante.adaptadores.http_errors import responder_error_aplicacion
+from restaurante.adaptadores.pagination import paginar_resultados
 from restaurante.adaptadores.permissions import SoloAdminParaEscribir
 from restaurante.adaptadores.serializers.mesa_serializer import MesaSerializer
 
@@ -13,7 +15,38 @@ class MesaListCreateView(APIView):
 
     def get(self, request):
         mesas = get_mesa_use_cases().listar()
-        serializer = MesaSerializer(mesas, many=True)
+
+        activa = request.query_params.get("activa")
+        if activa is not None:
+            valor = activa.lower()
+            if valor not in {"true", "false"}:
+                raise ValidationError({"activa": "Use 'true' o 'false'."})
+            esta_activa = valor == "true"
+            mesas = [mesa for mesa in mesas if mesa.activa == esta_activa]
+
+        capacidad_min = request.query_params.get("capacidad_min")
+        if capacidad_min is not None:
+            try:
+                minimo = int(capacidad_min)
+                if minimo < 1:
+                    raise ValueError
+            except ValueError as exc:
+                raise ValidationError(
+                    {"capacidad_min": "Debe ser un entero positivo."}
+                ) from exc
+            mesas = [mesa for mesa in mesas if mesa.capacidad >= minimo]
+
+        search = request.query_params.get("search")
+        if search:
+            termino = search.strip()
+            mesas = [mesa for mesa in mesas if termino in str(mesa.numero)]
+
+        paginado = paginar_resultados(mesas, request)
+        if isinstance(paginado, dict):
+            paginado["results"] = MesaSerializer(paginado["results"], many=True).data
+            return Response(paginado, status=status.HTTP_200_OK)
+
+        serializer = MesaSerializer(paginado, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):

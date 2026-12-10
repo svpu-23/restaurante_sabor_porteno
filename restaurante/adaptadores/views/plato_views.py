@@ -1,4 +1,3 @@
-
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
@@ -6,6 +5,7 @@ from rest_framework.views import APIView
 from restaurante.application.exceptions import RestauranteApplicationError
 from restaurante.infrastructure.di import get_plato_use_cases
 from restaurante.adaptadores.http_errors import responder_error_aplicacion
+from restaurante.adaptadores.pagination import paginar_resultados
 from restaurante.adaptadores.permissions import SoloAdminParaEscribir
 from restaurante.adaptadores.serializers.plato_serializer import PlatoSerializer
 
@@ -39,7 +39,21 @@ class PlatoListCreateView(APIView):
                 plato for plato in platos if plato.disponible == esta_disponible
             ]
 
-        serializer = PlatoSerializer(platos, many=True)
+        search = request.query_params.get("search")
+        if search:
+            termino = search.strip().lower()
+            platos = [
+                plato
+                for plato in platos
+                if termino in plato.nombre.lower() or termino in plato.codigo.lower()
+            ]
+
+        paginado = paginar_resultados(platos, request)
+        if isinstance(paginado, dict):
+            paginado["results"] = PlatoSerializer(paginado["results"], many=True).data
+            return Response(paginado, status=status.HTTP_200_OK)
+
+        serializer = PlatoSerializer(paginado, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):

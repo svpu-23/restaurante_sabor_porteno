@@ -600,3 +600,57 @@ class CustomExceptionHandlerTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response.data, {"detail": "Error interno controlado."})
+
+class SearchPaginationAndJsonRouteTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.admin = _User("Administrador")
+        self.platos = [
+            Plato("P01", "Pastel de Choclo", 1, Decimal("9500.00"), disponible=True),
+            Plato("P02", "Cazuela de Vacuno", 1, Decimal("8900.00"), disponible=True),
+            Plato("P03", "Empanada de Pino", 2, Decimal("3200.00"), disponible=True),
+        ]
+
+    def test_plato_search_and_pagination(self):
+        from restaurante.adaptadores.views.plato_views import PlatoListCreateView
+
+        use_cases = MagicMock()
+        use_cases.listar.return_value = self.platos
+        request = self.factory.get(
+            "/api/platos/", {"search": "de", "page": "1", "page_size": "1"}
+        )
+        force_authenticate(request, user=self.admin)
+        with patch(
+            "restaurante.adaptadores.views.plato_views.get_plato_use_cases",
+            return_value=use_cases,
+        ):
+            response = PlatoListCreateView.as_view()(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 3)
+        self.assertEqual(response.data["total_pages"], 3)
+        self.assertEqual(response.data["next"], 2)
+        self.assertIsNone(response.data["previous"])
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_invalid_pagination_returns_bad_request(self):
+        from restaurante.adaptadores.views.plato_views import PlatoListCreateView
+
+        use_cases = MagicMock()
+        use_cases.listar.return_value = self.platos
+        request = self.factory.get("/api/platos/", {"page": "0"})
+        force_authenticate(request, user=self.admin)
+        with patch(
+            "restaurante.adaptadores.views.plato_views.get_plato_use_cases",
+            return_value=use_cases,
+        ):
+            response = PlatoListCreateView.as_view()(request)
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_unknown_api_route_returns_json_404(self):
+        response = self.client.get("/api/ruta-inexistente/")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.json(), {"detail": "Ruta o recurso API no encontrado."}
+        )

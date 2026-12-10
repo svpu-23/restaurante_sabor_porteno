@@ -1,10 +1,10 @@
-
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from restaurante.application.exceptions import RestauranteApplicationError
 from restaurante.infrastructure.di import get_categoria_use_cases
 from restaurante.adaptadores.http_errors import responder_error_aplicacion
+from restaurante.adaptadores.pagination import paginar_resultados
 from restaurante.adaptadores.permissions import SoloAdminParaEscribir
 from restaurante.adaptadores.serializers.categoria_serializer import (
     CategoriaPlatoSerializer,
@@ -16,7 +16,22 @@ class CategoriaListCreateView(APIView):
 
     def get(self, request):
         categorias = get_categoria_use_cases().listar()
-        serializer = CategoriaPlatoSerializer(categorias, many=True)
+
+        search = request.query_params.get("search")
+        if search:
+            termino = search.strip().lower()
+            categorias = [
+                cat for cat in categorias if termino in cat.nombre.lower()
+            ]
+
+        paginado = paginar_resultados(categorias, request)
+        if isinstance(paginado, dict):
+            paginado["results"] = CategoriaPlatoSerializer(
+                paginado["results"], many=True
+            ).data
+            return Response(paginado, status=status.HTTP_200_OK)
+
+        serializer = CategoriaPlatoSerializer(paginado, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):
