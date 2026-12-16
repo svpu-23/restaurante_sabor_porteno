@@ -79,6 +79,25 @@ class CategoriaDetailView(APIView):
         except RestauranteApplicationError as exc:
             return responder_error_aplicacion(exc)
 
+    def patch(self, request, id_categoria: int):
+        try:
+            use_cases = get_categoria_use_cases()
+            categoria_actual = use_cases.obtener_por_id(id_categoria)
+            serializer = CategoriaPlatoSerializer(data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            categoria = use_cases.actualizar(
+                id_categoria=id_categoria,
+                nombre=serializer.validated_data.get(
+                    "nombre", categoria_actual.nombre
+                ),
+            )
+            return Response(
+                CategoriaPlatoSerializer(categoria).data,
+                status=status.HTTP_200_OK,
+            )
+        except RestauranteApplicationError as exc:
+            return responder_error_aplicacion(exc)
+
     def delete(self, request, id_categoria: int):
         try:
             get_categoria_use_cases().eliminar(id_categoria)

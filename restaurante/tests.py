@@ -310,6 +310,108 @@ class ListFilterTests(SimpleTestCase):
         self.assertEqual(response.status_code, 400)
 
 
+class MasterPartialUpdateTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.admin = _User("Administrador")
+
+    def _patch(self, view, url, kwargs, data):
+        request = self.factory.patch(url, data=data, format="json")
+        force_authenticate(request, user=self.admin)
+        return view.as_view()(request, **kwargs)
+
+    def test_patch_mesa_preserves_omitted_fields(self):
+        from restaurante.adaptadores.views.mesa_views import MesaDetailView
+        from restaurante.domain.entities.mesa import Mesa
+
+        mesa_actual = Mesa(numero=4, capacidad=2, activa=True)
+        use_cases = MagicMock()
+        use_cases.obtener_por_numero.return_value = mesa_actual
+        use_cases.actualizar.return_value = Mesa(numero=4, capacidad=6, activa=True)
+
+        with patch(
+            "restaurante.adaptadores.views.mesa_views.get_mesa_use_cases",
+            return_value=use_cases,
+        ):
+            response = self._patch(
+                MesaDetailView, "/api/mesas/4/", {"numero": 4}, {"capacidad": 6}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        use_cases.actualizar.assert_called_once_with(
+            numero=4, capacidad=6, activa=True
+        )
+
+    def test_patch_categoria_accepts_partial_payload(self):
+        from restaurante.adaptadores.views.categoria_views import CategoriaDetailView
+        from restaurante.domain.entities.categoria_plato import CategoriaPlato
+
+        use_cases = MagicMock()
+        use_cases.obtener_por_id.return_value = CategoriaPlato(
+            nombre="Fondos", id_categoria=2
+        )
+        use_cases.actualizar.return_value = CategoriaPlato(
+            nombre="Platos principales", id_categoria=2
+        )
+
+        with patch(
+            "restaurante.adaptadores.views.categoria_views.get_categoria_use_cases",
+            return_value=use_cases,
+        ):
+            response = self._patch(
+                CategoriaDetailView,
+                "/api/categorias/2/",
+                {"id_categoria": 2},
+                {"nombre": "Platos principales"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        use_cases.actualizar.assert_called_once_with(
+            id_categoria=2, nombre="Platos principales"
+        )
+
+    def test_patch_plato_preserves_omitted_fields(self):
+        from restaurante.adaptadores.views.plato_views import PlatoDetailView
+        from restaurante.domain.entities.plato import Plato
+
+        plato_actual = Plato(
+            codigo="FON-01",
+            nombre="Lomo a lo pobre",
+            id_categoria=2,
+            precio=Decimal("12900.00"),
+            disponible=True,
+        )
+        use_cases = MagicMock()
+        use_cases.obtener_por_codigo.return_value = plato_actual
+        use_cases.actualizar.return_value = Plato(
+            codigo="FON-01",
+            nombre="Lomo a lo pobre",
+            id_categoria=2,
+            precio=Decimal("12900.00"),
+            disponible=False,
+        )
+
+        with patch(
+            "restaurante.adaptadores.views.plato_views.get_plato_use_cases",
+            return_value=use_cases,
+        ):
+            response = self._patch(
+                PlatoDetailView,
+                "/api/platos/FON-01/",
+                {"codigo": "FON-01"},
+                {"disponible": False},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        use_cases.actualizar.assert_called_once_with(
+            codigo="FON-01",
+            nombre="Lomo a lo pobre",
+            id_categoria=2,
+            precio=Decimal("12900.00"),
+            disponible=False,
+        )
+
+
 class EntitySerializerTests(SimpleTestCase):
     def test_entity_serializers_expose_expected_fields(self):
         from restaurante.adaptadores.serializers.categoria_serializer import (
@@ -335,7 +437,13 @@ class EntitySerializerTests(SimpleTestCase):
             ),
             (
                 PedidoCrearSerializer,
-                {"numero_mesa", "garzon", "porcentaje_propina", "items"},
+                {
+                    "numero_mesa",
+                    "garzon",
+                    "porcentaje_propina",
+                    "items",
+                    "detalles",
+                },
             ),
             (
                 PedidoRespuestaSerializer,
@@ -371,6 +479,44 @@ class EntitySerializerTests(SimpleTestCase):
         for serializer_class, fields in expected_fields:
             with self.subTest(serializer=serializer_class.__name__):
                 self.assertEqual(set(serializer_class().fields), fields)
+
+    def test_order_create_accepts_nested_detalles_alias(self):
+        from restaurante.adaptadores.serializers.pedido_serializer import (
+            PedidoCrearSerializer,
+        )
+
+        serializer = PedidoCrearSerializer(
+            data={
+                "numero_mesa": 1,
+                "garzon": "Garzon",
+                "detalles": [{"codigo_plato": "ENT-01", "cantidad": 2}],
+            }
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(
+            serializer.validated_data["items"],
+            [{"codigo_plato": "ENT-01", "cantidad": 2}],
+        )
+
+    def test_order_create_keeps_items_input_compatible(self):
+        from restaurante.adaptadores.serializers.pedido_serializer import (
+            PedidoCrearSerializer,
+        )
+
+        serializer = PedidoCrearSerializer(
+            data={
+                "numero_mesa": 1,
+                "garzon": "Garzon",
+                "items": [{"codigo_plato": "ENT-01", "cantidad": 2}],
+            }
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(
+            serializer.validated_data["items"],
+            [{"codigo_plato": "ENT-01", "cantidad": 2}],
+        )
 
     def test_order_detail_endpoint_returns_nested_line_items(self):
         from restaurante.adaptadores.views.pedido_views import PedidoDetailView

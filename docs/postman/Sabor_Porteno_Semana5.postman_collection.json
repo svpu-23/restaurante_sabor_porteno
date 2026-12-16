@@ -1,0 +1,768 @@
+{
+  "info": {
+    "_postman_id": "d0b67340-3dcc-4a2d-b1ef-9b1d6e5f7c21",
+    "name": "Sabor Porteño - Semana 5",
+    "description": "Pruebas de autenticación, CRUD, pedidos transaccionales, permisos y reporte. Inicialice roles/datos demo y configure admin_password y garzon_password antes de ejecutar. Las solicitudes se deben correr en orden.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "csrftoken", "value": "", "type": "string" },
+    { "key": "admin_username", "value": "admin_porteno", "type": "string" },
+    { "key": "admin_password", "value": "", "type": "string" },
+    { "key": "garzon_username", "value": "garzon1", "type": "string" },
+    { "key": "garzon_password", "value": "", "type": "string" },
+    { "key": "mesa_numero", "value": "1", "type": "string" },
+    { "key": "pedido_mesa", "value": "4", "type": "string" },
+    { "key": "categoria_id", "value": "1", "type": "string" },
+    { "key": "plato_codigo", "value": "FON-01", "type": "string" },
+    { "key": "pedido_plato_codigo", "value": "FON-01", "type": "string" },
+    { "key": "pedido_id", "value": "1", "type": "string" },
+    { "key": "pedido_anular_id", "value": "2", "type": "string" },
+    { "key": "pedido_eliminar_id", "value": "3", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Autenticación",
+      "item": [
+        {
+          "name": "Login - Administrador",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{admin_username}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login administrador responde 200', function () { pm.response.to.have.status(200); });",
+                  "const csrfCookie = pm.response.cookies.get('csrftoken');",
+                  "const body = pm.response.json();",
+                  "const token = csrfCookie && csrfCookie.value ? csrfCookie.value : (csrfCookie || body.csrfToken);",
+                  "if (token) pm.collectionVariables.set('csrftoken', token);",
+                  "pm.test('Se guardó csrftoken en la colección', function () { pm.expect(pm.collectionVariables.get('csrftoken')).to.be.a('string').and.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Garzon",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{garzon_username}}\",\n  \"password\": \"{{garzon_password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login garzon responde 200', function () { pm.response.to.have.status(200); });",
+                  "const csrfCookie = pm.response.cookies.get('csrftoken');",
+                  "const body = pm.response.json();",
+                  "const token = csrfCookie && csrfCookie.value ? csrfCookie.value : (csrfCookie || body.csrfToken);",
+                  "if (token) pm.collectionVariables.set('csrftoken', token);",
+                  "pm.test('Se guardó csrftoken en la colección', function () { pm.expect(pm.collectionVariables.get('csrftoken')).to.be.a('string').and.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil del usuario autenticado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/auth/me/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Perfil autenticado responde 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('El usuario actual es Garzon', function () { pm.expect(pm.response.json().roles).to.include('Garzon'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/auth/logout/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Logout responde 200', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Maestras (CRUD)",
+      "item": [
+        {
+          "name": "Login - Administrador para CRUD",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{admin_username}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login administrador responde 200', function () { pm.response.to.have.status(200); });",
+                  "const csrfCookie = pm.response.cookies.get('csrftoken');",
+                  "const body = pm.response.json();",
+                  "const token = csrfCookie && csrfCookie.value ? csrfCookie.value : (csrfCookie || body.csrfToken);",
+                  "if (token) pm.collectionVariables.set('csrftoken', token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mesas - Listar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/mesas/"
+          }
+        },
+        {
+          "name": "Mesas - Crear",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"capacidad\": 2,\n  \"activa\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/mesas/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mesa creada', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('mesa_numero', String(pm.response.json().numero));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mesas - Editar parcialmente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"capacidad\": 3\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/mesas/{{mesa_numero}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Mesa actualizada parcialmente', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mesas - Eliminar",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-CSRFToken", "value": "{{csrftoken}}" }],
+            "url": "{{base_url}}/api/mesas/{{mesa_numero}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Mesa eliminada', function () { pm.response.to.have.status(204); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Categorías - Listar y buscar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/categorias/?search=Fondos"
+          }
+        },
+        {
+          "name": "Categorías - Crear",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Postman {{$guid}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/categorias/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Categoría creada', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('categoria_id', String(pm.response.json().id_categoria));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Categorías - Editar parcialmente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Postman editada {{$guid}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/categorias/{{categoria_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Categoría actualizada parcialmente', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Platos - Listar por categoría y disponibilidad",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/platos/?categoria={{categoria_id}}&disponible=true"
+          }
+        },
+        {
+          "name": "Platos - Buscar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/platos/?search=Lomo"
+          }
+        },
+        {
+          "name": "Platos - Crear",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"PM-{{$randomInt}}\",\n  \"nombre\": \"Plato Postman {{$guid}}\",\n  \"id_categoria\": {{categoria_id}},\n  \"precio\": \"9990.00\",\n  \"disponible\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/platos/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Plato creado', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('plato_codigo', pm.response.json().codigo);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Platos - Editar parcialmente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"disponible\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/platos/{{plato_codigo}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Plato actualizado parcialmente', function () { pm.response.to.have.status(200); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Platos - Eliminar",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-CSRFToken", "value": "{{csrftoken}}" }],
+            "url": "{{base_url}}/api/platos/{{plato_codigo}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Plato eliminado', function () { pm.response.to.have.status(204); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Categorías - Eliminar",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-CSRFToken", "value": "{{csrftoken}}" }],
+            "url": "{{base_url}}/api/categorias/{{categoria_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Categoría eliminada', function () { pm.response.to.have.status(204); });"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Pedidos y Detalle Anidado",
+      "item": [
+        {
+          "name": "Pedido - Crear con detalles anidados (transacción)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero_mesa\": {{pedido_mesa}},\n  \"garzon\": \"Garzon\",\n  \"porcentaje_propina\": \"10.00\",\n  \"detalles\": [\n    {\n      \"codigo_plato\": \"{{pedido_plato_codigo}}\",\n      \"cantidad\": 2,\n      \"observacion\": \"Sin modificaciones\"\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pedido y detalles creados', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('pedido_id', String(pm.response.json().id_pedido));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedidos - Listar paginados",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/pedidos/?page=1&page_size=10"
+          }
+        },
+        {
+          "name": "Pedidos - Filtrar por estado y mesa",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/pedidos/?estado=abierto&mesa={{pedido_mesa}}"
+          }
+        },
+        {
+          "name": "Pedidos - Buscar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/pedidos/?search={{pedido_id}}"
+          }
+        },
+        {
+          "name": "Pedido - Obtener por ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/pedidos/{{pedido_id}}/"
+          }
+        },
+        {
+          "name": "Pedido - Actualizar propina",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"porcentaje_propina\": \"12.00\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_id}}/propina/"
+          }
+        },
+        {
+          "name": "Pedido - Estado en_cocina",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"en_cocina\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_id}}/"
+          }
+        },
+        {
+          "name": "Pedido - Estado servido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"servido\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_id}}/"
+          }
+        },
+        {
+          "name": "Pedido - Estado pagado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"pagado\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_id}}/"
+          }
+        },
+        {
+          "name": "Pedido - Crear segundo pedido para anulación",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero_mesa\": {{pedido_mesa}},\n  \"garzon\": \"Garzon\",\n  \"detalles\": [\n    {\n      \"codigo_plato\": \"{{pedido_plato_codigo}}\",\n      \"cantidad\": 1\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Segundo pedido creado', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('pedido_anular_id', String(pm.response.json().id_pedido));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedido - Estado anulado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"anulado\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_anular_id}}/"
+          }
+        },
+        {
+          "name": "Pedido - Crear pedido descartable para probar DELETE",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero_mesa\": {{pedido_mesa}},\n  \"garzon\": \"Garzon\",\n  \"detalles\": [\n    {\n      \"codigo_plato\": \"{{pedido_plato_codigo}}\",\n      \"cantidad\": 1\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Pedido descartable creado', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('pedido_eliminar_id', String(pm.response.json().id_pedido));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedido - Quitar detalle para permitir DELETE",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-CSRFToken", "value": "{{csrftoken}}" }],
+            "url": "{{base_url}}/api/pedidos/{{pedido_eliminar_id}}/detalles/{{pedido_plato_codigo}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Detalle eliminado', function () { pm.response.to.have.status(204); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedido - Eliminar pedido sin detalles",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-CSRFToken", "value": "{{csrftoken}}" }],
+            "url": "{{base_url}}/api/pedidos/{{pedido_eliminar_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Pedido eliminado', function () { pm.response.to.have.status(204); });"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Permisos (403) y Reporte",
+      "item": [
+        {
+          "name": "Login - Administrador para reporte",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{admin_username}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login administrador responde 200', function () { pm.response.to.have.status(200); });",
+                  "const csrfCookie = pm.response.cookies.get('csrftoken');",
+                  "const body = pm.response.json();",
+                  "const token = csrfCookie && csrfCookie.value ? csrfCookie.value : (csrfCookie || body.csrfToken);",
+                  "if (token) pm.collectionVariables.set('csrftoken', token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reporte de ventas del día (Administrador)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/reportes/ventas/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reporte autorizado para Administrador', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('Incluye ventas por categoría y top cinco platos', function () { pm.expect(body).to.have.property('ventas_dia_por_categoria'); pm.expect(body).to.have.property('top_5_platos_mas_pedidos'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Garzon para probar permisos",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{garzon_username}}\",\n  \"password\": \"{{garzon_password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login garzon responde 200', function () { pm.response.to.have.status(200); });",
+                  "const csrfCookie = pm.response.cookies.get('csrftoken');",
+                  "const body = pm.response.json();",
+                  "const token = csrfCookie && csrfCookie.value ? csrfCookie.value : (csrfCookie || body.csrfToken);",
+                  "if (token) pm.collectionVariables.set('csrftoken', token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Garzon - Intentar cobrar (403 esperado)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"pagado\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Garzon recibe 403 al cobrar', function () { pm.response.to.have.status(403); });"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Garzon - Intentar anular (403 esperado)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-CSRFToken", "value": "{{csrftoken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"anulado\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/pedidos/{{pedido_anular_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Garzon recibe 403 al anular', function () { pm.response.to.have.status(403); });"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -28,7 +28,20 @@ class PedidoCrearSerializer(serializers.Serializer):
         min_value=Decimal("0.00"),
         max_value=Decimal("20.00"),
     )
-    items = PedidoItemEntradaSerializer(many=True, allow_empty=False)
+    items = PedidoItemEntradaSerializer(many=True, allow_empty=False, required=False)
+    detalles = PedidoItemEntradaSerializer(
+        many=True, allow_empty=False, required=False
+    )
+
+    def validate(self, attrs):
+        items = attrs.pop("items", None)
+        detalles = attrs.pop("detalles", None)
+        if (items is None) == (detalles is None):
+            raise serializers.ValidationError(
+                "Envíe exactamente una lista anidada: 'items' o 'detalles'."
+            )
+        attrs["items"] = detalles if detalles is not None else items
+        return attrs
 
 
 class PedidoEstadoSerializer(serializers.Serializer):

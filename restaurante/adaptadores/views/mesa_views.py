@@ -92,6 +92,22 @@ class MesaDetailView(APIView):
         except RestauranteApplicationError as exc:
             return responder_error_aplicacion(exc)
 
+    def patch(self, request, numero: int):
+        try:
+            use_cases = get_mesa_use_cases()
+            mesa_actual = use_cases.obtener_por_numero(numero)
+            serializer = MesaSerializer(data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            datos = serializer.validated_data
+            mesa = use_cases.actualizar(
+                numero=numero,
+                capacidad=datos.get("capacidad", mesa_actual.capacidad),
+                activa=datos.get("activa", mesa_actual.activa),
+            )
+            return Response(MesaSerializer(mesa).data, status=status.HTTP_200_OK)
+        except RestauranteApplicationError as exc:
+            return responder_error_aplicacion(exc)
+
     def delete(self, request, numero: int):
         try:
             get_mesa_use_cases().eliminar(numero)

@@ -103,6 +103,24 @@ class PlatoDetailView(APIView):
         except RestauranteApplicationError as exc:
             return responder_error_aplicacion(exc)
 
+    def patch(self, request, codigo: str):
+        try:
+            use_cases = get_plato_use_cases()
+            plato_actual = use_cases.obtener_por_codigo(codigo)
+            serializer = PlatoSerializer(data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            datos = serializer.validated_data
+            plato = use_cases.actualizar(
+                codigo=codigo,
+                nombre=datos.get("nombre", plato_actual.nombre),
+                id_categoria=datos.get("id_categoria", plato_actual.id_categoria),
+                precio=datos.get("precio", plato_actual.precio),
+                disponible=datos.get("disponible", plato_actual.disponible),
+            )
+            return Response(PlatoSerializer(plato).data, status=status.HTTP_200_OK)
+        except RestauranteApplicationError as exc:
+            return responder_error_aplicacion(exc)
+
     def delete(self, request, codigo: str):
         try:
             get_plato_use_cases().eliminar(codigo)

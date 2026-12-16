@@ -119,19 +119,19 @@ Base local: `http://127.0.0.1:8000`. Los endpoints de negocio requieren autentic
 | `POST` | `/api/auth/logout/` | Público | Cierra sesión y elimina la cookie |
 | `GET` | `/api/auth/me/` | Autenticado | Retorna perfil y roles del usuario actual |
 | `GET`, `POST` | `/api/mesas/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Lista o crea mesas |
-| `GET`, `PUT`, `DELETE` | `/api/mesas/<numero>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita o elimina una mesa |
+| `GET`, `PUT`, `PATCH`, `DELETE` | `/api/mesas/<numero>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita completa o parcialmente, o elimina una mesa |
 | `GET`, `POST` | `/api/categorias/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Lista o crea categorías de plato |
-| `GET`, `PUT`, `DELETE` | `/api/categorias/<id_categoria>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita o elimina una categoría |
+| `GET`, `PUT`, `PATCH`, `DELETE` | `/api/categorias/<id_categoria>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita completa o parcialmente, o elimina una categoría |
 | `GET`, `POST` | `/api/platos/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Lista o crea platos; filtros GET opcionales `categoria` y `disponible` |
-| `GET`, `PUT`, `DELETE` | `/api/platos/<codigo>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita o elimina un plato |
-| `GET`, `POST` | `/api/pedidos/` | Personal (`Administrador`/`Garzon`) | Lista o crea un pedido junto con su detalle (`items`); filtros GET opcionales `estado` y `mesa` |
+| `GET`, `PUT`, `PATCH`, `DELETE` | `/api/platos/<codigo>/` | Lectura: `Administrador`/`Garzon`; escritura: `Administrador` | Consulta, edita completa o parcialmente, o elimina un plato |
+| `GET`, `POST` | `/api/pedidos/` | Personal (`Administrador`/`Garzon`) | Lista o crea un pedido junto con su detalle (`detalles`, compatible con `items`); filtros GET opcionales `estado` y `mesa` |
 | `GET`, `PATCH`, `DELETE` | `/api/pedidos/<id_pedido>/` | Lectura/transiciones operativas: personal; cobro, anulación y borrado: `Administrador` | Consulta, cambia el estado o elimina un pedido permitido por las reglas |
 | `PATCH` | `/api/pedidos/<id_pedido>/propina/` | `Administrador` | Actualiza el porcentaje de propina (`0%` a `20%`) |
 | `GET`, `POST` | `/api/pedidos/<id_pedido>/detalles/` | Personal (`Administrador`/`Garzon`) | Lista o agrega platos al pedido y recalcula el total |
 | `PUT`, `DELETE` | `/api/pedidos/<id_pedido>/detalles/<codigo_plato>/` | Personal (`Administrador`/`Garzon`) | Actualiza la cantidad o elimina una línea del pedido |
 | `GET` | `/api/reportes/ventas/` | `Administrador` | Reporte diario de ventas por categoría y top 5 de platos; acepta `?fecha=YYYY-MM-DD` |
 
-Para crear un pedido, `POST /api/pedidos/` recibe `numero_mesa`, `garzon`, `porcentaje_propina` (opcional, por defecto `10`) e `items`, una lista de objetos con `codigo_plato`, `cantidad` y `observacion` opcional. El porcentaje de propina permitido va de `0` a `20`.
+Para crear un pedido, `POST /api/pedidos/` recibe `numero_mesa`, `garzon`, `porcentaje_propina` (opcional, por defecto `10`) y una lista anidada `detalles` (también se admite el nombre anterior `items`), con objetos que contienen `codigo_plato`, `cantidad` y `observacion` opcional. El pedido y sus detalles se guardan en una única transacción. El porcentaje de propina permitido va de `0` a `20`.
 
 Los filtros de pedidos son combinables: `GET /api/pedidos/?estado=servido&mesa=2`; un estado no admitido o una mesa no numérica responde `400 Bad Request`. Los platos admiten `GET /api/platos/?categoria=2&disponible=true` (también `disponible=false`).
 
@@ -142,7 +142,7 @@ Para cambiar estado, `PATCH /api/pedidos/<id_pedido>/` recibe `{"estado": "en_co
 ## 5. Reglas de negocio implementadas (R1–R3)
 
 * **R1 — Pedido único activo por mesa:** una mesa activa solo puede tener un pedido en estado `abierto`, `en_cocina` o `servido`. Intentar crear otro pedido activo para esa mesa devuelve `409 Conflict`.
-* **R2 — Flujo de estados y creación atómica con detalle:** el pedido se crea junto con su lista de platos (`items`) dentro de `transaction.atomic(using="negocio")`. Las transiciones permitidas son `abierto -> en_cocina -> servido -> pagado`; se puede pasar a `anulado` desde cualquier estado no final. `pagado` y `anulado` son estados finales y solo el Administrador puede cobrar o anular; el garzón conserva las transiciones operativas hasta `servido`.
+* **R2 — Flujo de estados y creación atómica con detalle:** el pedido se crea junto con su lista de platos (`detalles`, compatible con `items`) dentro de `transaction.atomic(using="negocio")`. Las transiciones permitidas son `abierto -> en_cocina -> servido -> pagado`; se puede pasar a `anulado` desde cualquier estado no final. `pagado` y `anulado` son estados finales y solo el Administrador puede cobrar o anular; el garzón conserva las transiciones operativas hasta `servido`.
 * **R3 — Propina e integridad referencial:** la propina se calcula como porcentaje del subtotal y debe estar entre `0%` y `20%`. Se bloquea el borrado de mesas con pedidos, categorías con platos y platos incluidos en pedidos; estos conflictos devuelven `409 Conflict`.
 
 ---
@@ -151,5 +151,7 @@ Para cambiar estado, `PATCH /api/pedidos/<id_pedido>/` recibe `{"estado": "en_co
 
 * [Diccionario de datos y cardinalidades](docs/diccionario_datos.md)
 * [Bitácora de desarrollo](docs/bitacora.md)
+
+La colección de Postman para probar autenticación, CRUD, pedidos, permisos y reporte está en `docs/postman/Sabor_Porteno_Semana5.postman_collection.json`. Antes de ejecutarla, configure las variables `admin_password` y `garzon_password` con las contraseñas que mostró `python manage.py init_roles`; estas contraseñas se generan de forma aleatoria al crear usuarios.
 
 Los modelos Oracle usan `managed = False`. Django Admin no permite registrar `DetallePedidoModel` porque utiliza una clave primaria compuesta; las otras cuatro entidades están registradas.
