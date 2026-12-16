@@ -52,3 +52,10 @@
 * **Punto 4 — Permisos por rol, búsqueda, filtros y paginación:** Se reforzó el control de acceso por grupos (`Administrador` y `Garzon`), bloqueando con `403 Forbidden` al garzón en catálogos maestros, cobros, anulaciones, propinas y reportes. Se habilitaron filtros (`?categoria=`, `?disponible=`, `?estado=`, `?mesa=`, `?activa=`, `?capacidad_min=`), búsqueda por texto (`?search=`) y paginación estructurada (`?page=` y `?page_size=`) mediante `adaptadores/pagination.py`, respaldados por pruebas unitarias en `restaurante/tests.py`.
 * **Punto 5 — Reporte de ventas y colección Postman:** Se integró el endpoint `/api/reportes/ventas/` (con filtro opcional `?fecha=YYYY-MM-DD`) restringido a administradores para consultar ventas por categoría y el top 5 de platos más pedidos, junto con la colección completa de pruebas importable en `docs/postman/Sabor_Porteno_Semana5.postman_collection.json`.
 * **Colección Postman Semana 5:** La colección importable para autenticación, CRUD, pedidos con detalle anidado, permisos y reporte se encuentra en la ruta exacta `docs/postman/Sabor_Porteno_Semana5.postman_collection.json`.
+
+---
+
+## Semana 6 · Frontend React + Vite
+* **Punto 1 — Login, sesión y permisos visuales:** Se creó la aplicación React + Vite, cliente API con cookies y CSRF, inicio/cierre de sesión, rutas protegidas y visualización del rol autenticado.
+* **Punto 2 — Mantención de maestras:** Se implementaron las vistas de mesas, categorías y platos con operaciones CRUD, filtros de platos y mensajes de error/success. Descripción de categoría y cambio de código de plato quedan señalados como no disponibles porque esos campos no forman parte del contrato actual de la API.
+* **Punto 3 — Pedidos con detalle y estados:** Se implementó el listado paginado y filtrable de pedidos con detalles anidados, creación de pedidos con múltiples ítems en una solicitud, elección de mesas activas sin pedidos vigentes y acciones de estados, propina y eliminación según el rol.
