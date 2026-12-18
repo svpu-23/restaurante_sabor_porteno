@@ -59,3 +59,8 @@
 * **Punto 1 — Login, sesión y permisos visuales:** Se creó la aplicación React + Vite, cliente API con cookies y CSRF, inicio/cierre de sesión, rutas protegidas y visualización del rol autenticado.
 * **Punto 2 — Mantención de maestras:** Se implementaron las vistas de mesas, categorías y platos con operaciones CRUD, filtros de platos y mensajes de error/success. Descripción de categoría y cambio de código de plato quedan señalados como no disponibles porque esos campos no forman parte del contrato actual de la API.
 * **Punto 3 — Pedidos con detalle y estados:** Se implementó el listado paginado y filtrable de pedidos con detalles anidados, creación de pedidos con múltiples ítems en una solicitud, elección de mesas activas sin pedidos vigentes y acciones de estados, propina y eliminación según el rol.
+* **Punto 4 — Errores de la API en formularios:** Normalización de errores HTTP (`400`, `403`, `404` y reglas `R1–R3`) en `client.js`, soporte `PUT` en maestras y visualización clara de mensajes en `MaestrasPage.jsx` y `PedidosPage.jsx`.
+* **Punto 5 — Pantalla de Reportes (`/reportes`):** Vista `ReportesPage.jsx` restringida al rol `Administrador` en `App.jsx`, consumiendo `GET /api/reportes/ventas/` con filtro por fecha.
+* **Reparto de tareas y aportes (Semana 6):**
+  - **Benjamín Baeza (`Lotso-o`):** Implementación de la base React + Vite, login con roles, maestras y pedidos (Puntos 1–3), mejora de `frontend/index.html`, validación de compilación con `npm run build` y pruebas de inicio de sesión vía `http://127.0.0.1:5173/`.
+  - **Vicente Sepúlveda (`svpu-23`):** Manejo de errores de la API (`400/403/404` y reglas `R1–R3`), soporte `PUT` en maestras y pantalla `/reportes` (`ReportesPage.jsx`) (Puntos 4 y 5).
