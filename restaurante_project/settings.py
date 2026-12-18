@@ -86,7 +86,7 @@ DATABASES = {
         'OPTIONS': {
             'pool': True,
         },
-    }
+    },
 }
 
 DATABASE_ROUTERS = ['restaurante_project.routers.NegocioRouter']
@@ -170,3 +170,7 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(hours=2),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
 }
+CSRF_TRUSTED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
