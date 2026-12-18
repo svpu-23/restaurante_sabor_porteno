@@ -6,7 +6,7 @@ import DashboardPage from "./pages/DashboardPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import MaestrasPage from "./pages/MaestrasPage.jsx";
 import PedidosPage from "./pages/PedidosPage.jsx";
-import PlaceholderPage from "./pages/PlaceholderPage.jsx";
+import ReportesPage from "./pages/ReportesPage.jsx";
 
 function AppLayout() {
   const { role } = useAuth();
@@ -29,12 +29,7 @@ function AppLayout() {
               />
               <Route
                 path="reportes"
-                element={
-                  <PlaceholderPage
-                    title="Reportes"
-                    description="Aquí estarán disponibles los reportes de ventas."
-                  />
-                }
+                element={<ReportesPage />}
               />
             </>
           )}

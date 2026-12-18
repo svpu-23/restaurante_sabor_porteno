@@ -155,3 +155,31 @@ Para cambiar estado, `PATCH /api/pedidos/<id_pedido>/` recibe `{"estado": "en_co
 La colección de Postman para probar autenticación, CRUD, pedidos, permisos y reporte está en `docs/postman/Sabor_Porteno_Semana5.postman_collection.json`. Antes de ejecutarla, configure las variables `admin_password` y `garzon_password` con las contraseñas que mostró `python manage.py init_roles`; estas contraseñas se generan de forma aleatoria al crear usuarios.
 
 Los modelos Oracle usan `managed = False`. Django Admin no permite registrar `DetallePedidoModel` porque utiliza una clave primaria compuesta; las otras cuatro entidades están registradas.
+
+## Carga de datos de demostración y solución si no aparecen platos
+
+Para que el frontend (`/maestras` y `/pedidos`) muestre mesas, categorías y platos, sigue este orden:
+
+1. Ejecutar migraciones internas (SQLite `default`):
+   ```powershell
+   py manage.py migrate
+   ```
+2. Crear roles (`Administrador`, `Garzon`) y usuarios iniciales (`admin_porteno` y `garzon1`, sin guion bajo):
+   ```powershell
+   py manage.py init_roles
+   ```
+   *(Si no defines `INIT_ADMIN_PASSWORD` ni `INIT_GARZON_PASSWORD` en `.env`, el comando genera contraseñas aleatorias y las muestra en consola).*
+3. Ejecutar completo el script `sql/01_crear_tablas.sql` en el Worksheet del esquema activo de Oracle FreeSQL (`26ai`) configurado en `.env`.
+4. Cargar los datos de demostración en la base `negocio` (4 mesas, 3 categorías y 6 platos: `ENT-01`, `ENT-02`, `FON-01`, `FON-02`, `POS-01` y `POS-02`, todos disponibles):
+   ```powershell
+   py manage.py init_datos_demo
+   ```
+
+### Si no salen platos en pantalla
+Si `/maestras` o `/pedidos` aparecen vacíos o arrojan **`ORA-00942`** (`table or view ... "PLATOS" does not exist`), significa que el esquema configurado en `.env` no tiene creadas las tablas aún. Repite los pasos 3 y 4 y comprueba el conteo con:
+
+```powershell
+py manage.py shell -c "from restaurante.infrastructure.models.plato_model import PlatoModel; print('Platos en negocio:', PlatoModel.objects.using('negocio').count())"
+```
+
+Debe imprimir `Platos en negocio: 6`.

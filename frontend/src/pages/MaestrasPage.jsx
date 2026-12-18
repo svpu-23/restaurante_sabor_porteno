@@ -17,27 +17,96 @@ const TABS = [
   { id: "platos", label: "Platos" },
 ];
 
-function formatApiError(error) {
-  const status = error.status;
-  const data = error.data;
+function extractErrorDetail(data) {
+  if (!data) return "";
+  if (typeof data === "string") {
+    const clean = data.trim();
+    return clean && !clean.startsWith("<") ? clean : "";
+  }
+  if (typeof data !== "object" || Array.isArray(data)) return "";
+  if (typeof data.detail === "string" && data.detail.trim()) return data.detail.trim();
+  if (typeof data.mensaje === "string" && data.mensaje.trim()) return data.mensaje.trim();
+  if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
+    return data.non_field_errors.join(" ");
+  }
+  return Object.entries(data)
+    .map(([field, messages]) => {
+      const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
+      return `${field}: ${text}`;
+    })
+    .join(" · ");
+}
 
-  if (status === 400 && data && typeof data === "object") {
-    if (data.detail) return `Datos inválidos: ${data.detail}`;
-    const details = Object.entries(data)
-      .map(([field, messages]) => {
-        const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
-        return `${field}: ${text}`;
-      })
-      .join(" · ");
-    return details ? `Revisa los datos ingresados. ${details}` : error.message;
+function formatApiError(error, context = "") {
+  const status = error?.status;
+  const detail = extractErrorDetail(error?.data);
+
+  if (!status) {
+    return "No fue posible conectar con la API. Verifica que Django esté ejecutándose.";
+  }
+  if (status === 400) {
+    return detail
+      ? `Error 400 (Validación): Revisa los datos ingresados. ${detail}`
+      : "Error 400 (Validación): Los datos enviados no son válidos.";
+  }
+  if (status === 401) {
+    return "Error 401 (No autorizado): Tu sesión expiró. Vuelve a iniciar sesión.";
   }
   if (status === 403) {
-    return data?.detail || "No tienes permisos para realizar esta acción. Se requiere el rol Administrador.";
+    return detail
+      ? `Error 403 (Acceso denegado): ${detail}`
+      : "Error 403 (Acceso denegado): Se requiere rol Administrador o un token CSRF válido.";
   }
   if (status === 404) {
-    return data?.detail || "El registro solicitado ya no existe o la ruta no está disponible.";
+    return detail
+      ? `Error 404 (No encontrado): ${detail}`
+      : "Error 404 (No encontrado): El registro solicitado ya no existe o la ruta no está disponible.";
   }
-  return error.message || "No fue posible completar la solicitud.";
+  if (status === 405) {
+    return "Error 405 (Método no permitido): El endpoint no admite la operación solicitada.";
+  }
+  if (status === 409) {
+    const lower = detail.toLowerCase();
+    if (
+      context === "eliminar_mesa"
+      || (lower.includes("mesa") && lower.includes("pedido"))
+    ) {
+      return `Error 409 · Regla R3 (Integridad referencial): ${
+        detail || "No se puede eliminar una mesa que tiene pedidos asociados."
+      }`;
+    }
+    if (
+      context === "eliminar_categoria"
+      || (lower.includes("categor") && lower.includes("plato"))
+    ) {
+      return `Error 409 · Regla R3 (Integridad referencial): ${
+        detail || "No se puede eliminar una categoría que tiene platos asociados."
+      }`;
+    }
+    if (
+      context === "eliminar_plato"
+      || (lower.includes("plato") && lower.includes("pedido"))
+    ) {
+      return `Error 409 · Regla R3 (Integridad referencial): ${
+        detail || "No se puede eliminar un plato que está incluido en pedidos."
+      }`;
+    }
+    if (lower.includes("mesa") && (lower.includes("activa") || lower.includes("ocupad"))) {
+      return `Error 409 · Regla R1 (Mesa activa): ${detail}`;
+    }
+    return `Error 409 · Regla de negocio / Integridad (R1–R3): ${
+      detail || "La operación entra en conflicto con un registro o regla existente."
+    }`;
+  }
+  if (status === 503) {
+    return detail
+      ? `Error 503 (Base de datos): ${detail}`
+      : "Error 503 (Base de datos): No fue posible comunicarse con Oracle FreeSQL.";
+  }
+  if (status >= 500) {
+    return "Error 500 (Servidor): Ocurrió un error interno controlado.";
+  }
+  return error?.message || "No fue posible completar la solicitud.";
 }
 
 async function fetchList(path) {
@@ -108,7 +177,7 @@ export default function MaestrasPage() {
     try {
       setMesas(await fetchList("/mesas/"));
     } catch (loadError) {
-      setError(formatApiError(loadError));
+      setError(formatApiError(loadError, "cargar_mesas"));
     } finally {
       setLoadingMesas(false);
     }
@@ -119,7 +188,7 @@ export default function MaestrasPage() {
     try {
       setCategorias(await fetchList("/categorias/"));
     } catch (loadError) {
-      setError(formatApiError(loadError));
+      setError(formatApiError(loadError, "cargar_categorias"));
     } finally {
       setLoadingCategorias(false);
     }
@@ -139,7 +208,9 @@ export default function MaestrasPage() {
       const results = await fetchList(`/platos/${suffix}`);
       if (requestId === platosRequestId.current) setPlatos(results);
     } catch (loadError) {
-      if (requestId === platosRequestId.current) setError(formatApiError(loadError));
+      if (requestId === platosRequestId.current) {
+        setError(formatApiError(loadError, "cargar_platos"));
+      }
     } finally {
       if (requestId === platosRequestId.current) setLoadingPlatos(false);
     }
@@ -160,9 +231,9 @@ export default function MaestrasPage() {
     setSuccess("");
   }
 
-  function reportFailure(actionError) {
+  function reportFailure(actionError, context) {
     setSuccess("");
-    setError(formatApiError(actionError));
+    setError(formatApiError(actionError, context));
   }
 
   async function saveMesa(event) {
@@ -180,7 +251,7 @@ export default function MaestrasPage() {
     try {
       if (editingMesa) {
         await apiRequest(recordPath("/mesas/", editingMesa.numero), {
-          method: "PATCH",
+          method: "PUT",
           body: JSON.stringify(payload),
         });
       } else {
@@ -194,7 +265,7 @@ export default function MaestrasPage() {
       setSuccess(editingMesa ? "Mesa actualizada correctamente." : "Mesa creada correctamente.");
       await loadMesas();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "guardar_mesa");
     } finally {
       setSaving(false);
     }
@@ -223,7 +294,7 @@ export default function MaestrasPage() {
       }
       await loadMesas();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "eliminar_mesa");
     } finally {
       setDeletingId("");
     }
@@ -238,7 +309,7 @@ export default function MaestrasPage() {
     try {
       if (editingCategoria) {
         await apiRequest(recordPath("/categorias/", editingCategoria.id_categoria), {
-          method: "PATCH",
+          method: "PUT",
           body: JSON.stringify(payload),
         });
       } else {
@@ -256,7 +327,7 @@ export default function MaestrasPage() {
       );
       await loadCategorias();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "guardar_categoria");
     } finally {
       setSaving(false);
     }
@@ -283,7 +354,7 @@ export default function MaestrasPage() {
       }
       await loadCategorias();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "eliminar_categoria");
     } finally {
       setDeletingId("");
     }
@@ -304,7 +375,7 @@ export default function MaestrasPage() {
     try {
       if (editingPlato) {
         await apiRequest(recordPath("/platos/", editingPlato.codigo), {
-          method: "PATCH",
+          method: "PUT",
           body: JSON.stringify(payload),
         });
       } else {
@@ -318,7 +389,7 @@ export default function MaestrasPage() {
       setSuccess(editingPlato ? "Plato actualizado correctamente." : "Plato creado correctamente.");
       await loadPlatos();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "guardar_plato");
     } finally {
       setSaving(false);
     }
@@ -349,7 +420,7 @@ export default function MaestrasPage() {
       }
       await loadPlatos();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "eliminar_plato");
     } finally {
       setDeletingId("");
     }

@@ -20,25 +20,121 @@ function getList(data) {
   return items;
 }
 
-function getApiErrorMessage(error) {
-  const data = error.data;
-  if (error.status === 400 && data && typeof data === "object") {
-    if (data.detail) return `Solicitud inválida: ${data.detail}`;
-    const fields = Object.entries(data)
-      .map(([field, messages]) => {
-        const detail = Array.isArray(messages) ? messages.join(" ") : String(messages);
-        return `${field}: ${detail}`;
-      })
-      .join(" · ");
-    return fields || error.message;
+function extractErrorDetail(data) {
+  if (!data) return "";
+  if (typeof data === "string") {
+    const clean = data.trim();
+    return clean && !clean.startsWith("<") ? clean : "";
   }
-  if (error.status === 403) {
-    return data?.detail || "No tienes permiso para realizar esta acción.";
+  if (typeof data !== "object" || Array.isArray(data)) return "";
+  if (typeof data.detail === "string" && data.detail.trim()) return data.detail.trim();
+  if (typeof data.mensaje === "string" && data.mensaje.trim()) return data.mensaje.trim();
+  if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
+    return data.non_field_errors.join(" ");
   }
-  if (error.status === 404) {
-    return data?.detail || "El pedido o recurso solicitado ya no existe.";
+  return Object.entries(data)
+    .map(([field, messages]) => {
+      const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
+      return `${field}: ${text}`;
+    })
+    .join(" · ");
+}
+
+function getApiErrorMessage(error, context = "") {
+  const status = error?.status;
+  const detail = extractErrorDetail(error?.data);
+  const lower = detail.toLowerCase();
+
+  if (!status) {
+    return "No fue posible conectar con la API. Verifica que Django esté ejecutándose.";
   }
-  return error.message || "No fue posible completar la solicitud.";
+  if (status === 400) {
+    if (context === "propina" || lower.includes("propina")) {
+      return `Error 400 · Regla R3 (Propina 0%–20%): ${
+        detail || "El porcentaje de propina debe estar entre 0% y 20%."
+      }`;
+    }
+    if (context === "cambiar_estado" || lower.includes("estado")) {
+      return `Error 400 · Regla R2 (Estados del pedido): ${
+        detail || "El estado indicado no es válido."
+      }`;
+    }
+    if (context === "crear_pedido" && lower.includes("mesa")) {
+      return `Error 400 · Regla R1 (Mesa activa): ${detail}`;
+    }
+    return detail
+      ? `Error 400 (Validación): ${detail}`
+      : "Error 400 (Validación): Revisa los campos del pedido.";
+  }
+  if (status === 401) {
+    return "Error 401 (No autorizado): Tu sesión expiró. Vuelve a iniciar sesión.";
+  }
+  if (status === 403) {
+    const fallbackPermiso =
+      context === "cambiar_estado" || context === "propina" || context === "eliminar_pedido"
+        ? "Solo un Administrador puede cobrar, anular, modificar propinas o eliminar pedidos."
+        : "No tienes permiso para realizar esta acción o tu token CSRF es inválido.";
+    return `Error 403 (Acceso denegado): ${detail || fallbackPermiso}`;
+  }
+  if (status === 404) {
+    return detail
+      ? `Error 404 (No encontrado): ${detail}`
+      : "Error 404 (No encontrado): El pedido, mesa o plato solicitado ya no existe.";
+  }
+  if (status === 405) {
+    return "Error 405 (Método no permitido): El endpoint no admite la operación solicitada.";
+  }
+  if (status === 409) {
+    if (context === "propina" || lower.includes("propina")) {
+      return `Error 409 · Regla R3 (Propina 0%–20%): ${
+        detail || "La propina debe estar entre 0% y 20% sobre el subtotal."
+      }`;
+    }
+    if (
+      context === "cambiar_estado"
+      || lower.includes("transici")
+      || lower.includes("estado")
+      || lower.includes("cerrado")
+      || lower.includes("pagado")
+      || lower.includes("anulado")
+    ) {
+      return `Error 409 · Regla R2 (Máquina de estados): ${
+        detail || "Solo se permite avanzar: abierto → en_cocina → servido → pagado (o anular desde estados activos)."
+      }`;
+    }
+    if (
+      context === "crear_pedido"
+      || lower.includes("mesa")
+      || lower.includes("activa")
+      || lower.includes("ocupad")
+      || lower.includes("vigente")
+    ) {
+      return `Error 409 · Regla R1 (Exclusividad de mesa activa): ${
+        detail || "La mesa debe existir, estar activa y no tener otro pedido abierto, en cocina o servido."
+      }`;
+    }
+    if (
+      context === "eliminar_pedido"
+      || lower.includes("integridad")
+      || lower.includes("referenc")
+    ) {
+      return `Error 409 · Regla R3 (Integridad referencial): ${
+        detail || "No fue posible eliminar el pedido por una restricción de integridad."
+      }`;
+    }
+    return `Error 409 · Regla de negocio (R1–R3): ${
+      detail || "La acción entra en conflicto con el estado actual del pedido o la mesa."
+    }`;
+  }
+  if (status === 503) {
+    return detail
+      ? `Error 503 (Base de datos): ${detail}`
+      : "Error 503 (Base de datos): No fue posible comunicarse con Oracle FreeSQL.";
+  }
+  if (status >= 500) {
+    return "Error 500 (Servidor): Ocurrió un error interno controlado.";
+  }
+  return error?.message || "No fue posible completar la solicitud.";
 }
 
 function formatCurrency(value) {
@@ -127,7 +223,9 @@ export default function PedidosPage() {
       setTotalPages(pages);
       if (page > pages) setPage(pages);
     } catch (loadError) {
-      if (requestId === pedidosRequestId.current) setError(getApiErrorMessage(loadError));
+      if (requestId === pedidosRequestId.current) {
+        setError(getApiErrorMessage(loadError, "cargar_pedidos"));
+      }
     } finally {
       if (requestId === pedidosRequestId.current) setPedidosLoading(false);
     }
@@ -163,7 +261,7 @@ export default function PedidosPage() {
       );
     } catch (loadError) {
       setMesasOcupadas(null);
-      setError(getApiErrorMessage(loadError));
+      setError(getApiErrorMessage(loadError, "cargar_opciones"));
     } finally {
       setOptionsLoading(false);
     }
@@ -182,9 +280,9 @@ export default function PedidosPage() {
     setSuccess("");
   }
 
-  function reportFailure(actionError) {
+  function reportFailure(actionError, context) {
     setSuccess("");
-    setError(getApiErrorMessage(actionError));
+    setError(getApiErrorMessage(actionError, context));
   }
 
   async function createOrder(event) {
@@ -212,7 +310,7 @@ export default function PedidosPage() {
       setPage(1);
       await Promise.all([loadPedidos(), loadOrderOptions()]);
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "crear_pedido");
     } finally {
       setCreating(false);
     }
@@ -254,7 +352,7 @@ export default function PedidosPage() {
       setSuccess(`Pedido #${order.id_pedido}: ${STATE_LABELS[estado].toLowerCase()}.`);
       await Promise.all([loadPedidos(), loadOrderOptions()]);
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "cambiar_estado");
     } finally {
       setPendingOrderId(null);
     }
@@ -282,7 +380,7 @@ export default function PedidosPage() {
       setSuccess(`Propina del pedido #${order.id_pedido} actualizada.`);
       await loadPedidos();
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "propina");
     } finally {
       setPendingOrderId(null);
     }
@@ -297,7 +395,7 @@ export default function PedidosPage() {
       setSuccess(`Pedido #${order.id_pedido} eliminado.`);
       await Promise.all([loadPedidos(), loadOrderOptions()]);
     } catch (actionError) {
-      reportFailure(actionError);
+      reportFailure(actionError, "eliminar_pedido");
     } finally {
       setPendingOrderId(null);
     }
