@@ -2,68 +2,23 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
-function extractErrorDetail(data) {
-  if (!data) return "";
-  if (typeof data === "string") {
-    const clean = data.trim();
-    return clean && !clean.startsWith("<") ? clean : "";
-  }
-  if (typeof data !== "object" || Array.isArray(data)) return "";
-  if (typeof data.detail === "string" && data.detail.trim()) return data.detail.trim();
-  if (typeof data.mensaje === "string" && data.mensaje.trim()) return data.mensaje.trim();
-  if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
-    return data.non_field_errors.join(" ");
-  }
-  return Object.entries(data)
-    .map(([field, messages]) => {
-      const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
-      return `${field}: ${text}`;
-    })
+function splitApiError(apiError, knownFields = []) {
+  const fieldErrors = apiError?.fieldErrors && typeof apiError.fieldErrors === "object"
+    ? apiError.fieldErrors
+    : {};
+  const keys = Object.keys(fieldErrors);
+  const hasMapped = keys.some((key) => knownFields.includes(key));
+  const allMapped = keys.length > 0 && keys.every((key) => knownFields.includes(key));
+  const summary = Object.entries(fieldErrors)
+    .map(([campo, texto]) => `${campo}: ${texto}`)
     .join(" · ");
-}
+  const message = apiError?.message || "No fue posible iniciar sesión.";
+  const isDuplicate = !message || message === summary;
+  const generalError = hasMapped && allMapped && isDuplicate && apiError?.status === 400
+    ? ""
+    : message;
 
-function formatLoginError(error) {
-  const status = error?.status;
-  const detail = extractErrorDetail(error?.data);
-
-  if (!status) {
-    return "No fue posible conectar con el servidor. Verifica que Django esté corriendo en http://127.0.0.1:8000.";
-  }
-  if (status === 400) {
-    return detail
-      ? `Error 400 (Validación): ${detail}`
-      : "Error 400 (Validación): Ingresa un usuario y contraseña válidos.";
-  }
-  if (status === 401) {
-    return detail
-      ? `Error 401 (No autorizado): ${detail}`
-      : "Error 401 (No autorizado): Usuario o contraseña incorrectos.";
-  }
-  if (status === 403) {
-    return detail
-      ? `Error 403 (Acceso denegado): ${detail}`
-      : "Error 403 (Acceso denegado): Token CSRF inválido o cuenta sin permisos. Recarga la página e intenta nuevamente.";
-  }
-  if (status === 404) {
-    return detail
-      ? `Error 404 (No encontrado): ${detail}`
-      : "Error 404 (No encontrado): No se encontró el servicio de autenticación en la API.";
-  }
-  if (status === 405) {
-    return "Error 405: Método HTTP no permitido para iniciar sesión.";
-  }
-  if (status === 409) {
-    return detail
-      ? `Error 409 (Conflicto): ${detail}`
-      : "Error 409 (Conflicto): No fue posible iniciar sesión por un conflicto en la solicitud.";
-  }
-  if (status === 503) {
-    return "Error 503 (Base de datos): No hay conexión con la base de datos. Intenta en unos segundos.";
-  }
-  if (status >= 500) {
-    return "Error 500 (Servidor): Ocurrió un error interno controlado al iniciar sesión.";
-  }
-  return error?.message || "No fue posible iniciar sesión.";
+  return { fieldErrors, generalError };
 }
 
 export default function LoginPage() {
@@ -73,6 +28,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
   if (loading) {
@@ -82,12 +38,26 @@ export default function LoginPage() {
     return <Navigate to="/" replace />;
   }
 
+  function clearFieldError(field) {
+    if (!fieldErrors[field]) return;
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError("");
+    setFieldErrors({});
+
     const cleanUsername = username.trim();
-    if (!cleanUsername || !password) {
-      setError("Error 400 (Validación): Debes ingresar tu usuario y contraseña.");
+    const localErrors = {};
+    if (!cleanUsername) localErrors.username = "Debes ingresar tu usuario.";
+    if (!password) localErrors.password = "Debes ingresar tu contraseña.";
+    if (Object.keys(localErrors).length > 0) {
+      setFieldErrors(localErrors);
       return;
     }
 
@@ -96,7 +66,9 @@ export default function LoginPage() {
       await login(cleanUsername, password);
       navigate(location.state?.from?.pathname || "/", { replace: true });
     } catch (loginError) {
-      setError(formatLoginError(loginError));
+      const parsed = splitApiError(loginError, ["username", "password"]);
+      setFieldErrors(parsed.fieldErrors);
+      setError(parsed.generalError);
     } finally {
       setSubmitting(false);
     }
@@ -117,21 +89,39 @@ export default function LoginPage() {
             id="username"
             name="username"
             autoComplete="username"
+            className={fieldErrors.username ? "input-error" : undefined}
+            aria-invalid={Boolean(fieldErrors.username)}
             value={username}
-            onChange={(event) => setUsername(event.target.value)}
+            onChange={(event) => {
+              clearFieldError("username");
+              setUsername(event.target.value);
+            }}
             required
             autoFocus
           />
+          {fieldErrors.username && (
+            <span className="field-error" role="alert">{fieldErrors.username}</span>
+          )}
+
           <label htmlFor="password">Contraseña</label>
           <input
             id="password"
             name="password"
             type="password"
             autoComplete="current-password"
+            className={fieldErrors.password ? "input-error" : undefined}
+            aria-invalid={Boolean(fieldErrors.password)}
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              clearFieldError("password");
+              setPassword(event.target.value);
+            }}
             required
           />
+          {fieldErrors.password && (
+            <span className="field-error" role="alert">{fieldErrors.password}</span>
+          )}
+
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button-primary" type="submit" disabled={submitting}>
             {submitting ? "Ingresando..." : "Iniciar sesión"}

@@ -20,121 +20,32 @@ function getList(data) {
   return items;
 }
 
-function extractErrorDetail(data) {
-  if (!data) return "";
-  if (typeof data === "string") {
-    const clean = data.trim();
-    return clean && !clean.startsWith("<") ? clean : "";
-  }
-  if (typeof data !== "object" || Array.isArray(data)) return "";
-  if (typeof data.detail === "string" && data.detail.trim()) return data.detail.trim();
-  if (typeof data.mensaje === "string" && data.mensaje.trim()) return data.mensaje.trim();
-  if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
-    return data.non_field_errors.join(" ");
-  }
-  return Object.entries(data)
-    .map(([field, messages]) => {
-      const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
-      return `${field}: ${text}`;
-    })
+function splitApiError(apiError, knownFields = []) {
+  const fieldErrors = apiError?.fieldErrors && typeof apiError.fieldErrors === "object"
+    ? apiError.fieldErrors
+    : {};
+  const keys = Object.keys(fieldErrors);
+  const hasMapped = keys.some((key) => knownFields.includes(key));
+  const allMapped = keys.length > 0 && keys.every((key) => knownFields.includes(key));
+  const summary = Object.entries(fieldErrors)
+    .map(([campo, texto]) => `${campo}: ${texto}`)
     .join(" · ");
+  const message = apiError?.message || "No fue posible completar la solicitud.";
+  const isDuplicate = !message || message === summary;
+  const generalError = hasMapped && allMapped && isDuplicate && apiError?.status === 400
+    ? ""
+    : message;
+
+  return { fieldErrors, generalError };
 }
 
-function getApiErrorMessage(error, context = "") {
-  const status = error?.status;
-  const detail = extractErrorDetail(error?.data);
-  const lower = detail.toLowerCase();
-
-  if (!status) {
-    return "No fue posible conectar con la API. Verifica que Django esté ejecutándose.";
+function omitFields(errors, ...keys) {
+  if (!keys.some((key) => errors[key])) return errors;
+  const next = { ...errors };
+  for (const key of keys) {
+    delete next[key];
   }
-  if (status === 400) {
-    if (context === "propina" || lower.includes("propina")) {
-      return `Error 400 · Regla R3 (Propina 0%–20%): ${
-        detail || "El porcentaje de propina debe estar entre 0% y 20%."
-      }`;
-    }
-    if (context === "cambiar_estado" || lower.includes("estado")) {
-      return `Error 400 · Regla R2 (Estados del pedido): ${
-        detail || "El estado indicado no es válido."
-      }`;
-    }
-    if (context === "crear_pedido" && lower.includes("mesa")) {
-      return `Error 400 · Regla R1 (Mesa activa): ${detail}`;
-    }
-    return detail
-      ? `Error 400 (Validación): ${detail}`
-      : "Error 400 (Validación): Revisa los campos del pedido.";
-  }
-  if (status === 401) {
-    return "Error 401 (No autorizado): Tu sesión expiró. Vuelve a iniciar sesión.";
-  }
-  if (status === 403) {
-    const fallbackPermiso =
-      context === "cambiar_estado" || context === "propina" || context === "eliminar_pedido"
-        ? "Solo un Administrador puede cobrar, anular, modificar propinas o eliminar pedidos."
-        : "No tienes permiso para realizar esta acción o tu token CSRF es inválido.";
-    return `Error 403 (Acceso denegado): ${detail || fallbackPermiso}`;
-  }
-  if (status === 404) {
-    return detail
-      ? `Error 404 (No encontrado): ${detail}`
-      : "Error 404 (No encontrado): El pedido, mesa o plato solicitado ya no existe.";
-  }
-  if (status === 405) {
-    return "Error 405 (Método no permitido): El endpoint no admite la operación solicitada.";
-  }
-  if (status === 409) {
-    if (context === "propina" || lower.includes("propina")) {
-      return `Error 409 · Regla R3 (Propina 0%–20%): ${
-        detail || "La propina debe estar entre 0% y 20% sobre el subtotal."
-      }`;
-    }
-    if (
-      context === "cambiar_estado"
-      || lower.includes("transici")
-      || lower.includes("estado")
-      || lower.includes("cerrado")
-      || lower.includes("pagado")
-      || lower.includes("anulado")
-    ) {
-      return `Error 409 · Regla R2 (Máquina de estados): ${
-        detail || "Solo se permite avanzar: abierto → en_cocina → servido → pagado (o anular desde estados activos)."
-      }`;
-    }
-    if (
-      context === "crear_pedido"
-      || lower.includes("mesa")
-      || lower.includes("activa")
-      || lower.includes("ocupad")
-      || lower.includes("vigente")
-    ) {
-      return `Error 409 · Regla R1 (Exclusividad de mesa activa): ${
-        detail || "La mesa debe existir, estar activa y no tener otro pedido abierto, en cocina o servido."
-      }`;
-    }
-    if (
-      context === "eliminar_pedido"
-      || lower.includes("integridad")
-      || lower.includes("referenc")
-    ) {
-      return `Error 409 · Regla R3 (Integridad referencial): ${
-        detail || "No fue posible eliminar el pedido por una restricción de integridad."
-      }`;
-    }
-    return `Error 409 · Regla de negocio (R1–R3): ${
-      detail || "La acción entra en conflicto con el estado actual del pedido o la mesa."
-    }`;
-  }
-  if (status === 503) {
-    return detail
-      ? `Error 503 (Base de datos): ${detail}`
-      : "Error 503 (Base de datos): No fue posible comunicarse con Oracle FreeSQL.";
-  }
-  if (status >= 500) {
-    return "Error 500 (Servidor): Ocurrió un error interno controlado.";
-  }
-  return error?.message || "No fue posible completar la solicitud.";
+  return next;
 }
 
 function formatCurrency(value) {
@@ -169,7 +80,7 @@ function getOrderTransitions(order, isAdmin) {
 }
 
 function sumSubtotal(order) {
-  return order.detalles.reduce((sum, item) => sum + Number(item.subtotal || 0), 0);
+  return (order.detalles || []).reduce((sum, item) => sum + Number(item.subtotal || 0), 0);
 }
 
 export default function PedidosPage() {
@@ -189,6 +100,8 @@ export default function PedidosPage() {
   const [pendingOrderId, setPendingOrderId] = useState(null);
   const [propinaPedidoId, setPropinaPedidoId] = useState(null);
   const [porcentajePropina, setPorcentajePropina] = useState("10.00");
+  const [createFieldErrors, setCreateFieldErrors] = useState({});
+  const [tipFieldErrors, setTipFieldErrors] = useState({});
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [newOrder, setNewOrder] = useState({
@@ -224,7 +137,7 @@ export default function PedidosPage() {
       if (page > pages) setPage(pages);
     } catch (loadError) {
       if (requestId === pedidosRequestId.current) {
-        setError(getApiErrorMessage(loadError, "cargar_pedidos"));
+        setError(splitApiError(loadError).generalError);
       }
     } finally {
       if (requestId === pedidosRequestId.current) setPedidosLoading(false);
@@ -254,14 +167,10 @@ export default function PedidosPage() {
       ];
       setMesas(getList(mesasData));
       setPlatosDisponibles(getList(platosData));
-      setMesasOcupadas(
-        new Set(
-          activeOrders.map((order) => order.numero_mesa),
-        ),
-      );
+      setMesasOcupadas(new Set(activeOrders.map((order) => order.numero_mesa)));
     } catch (loadError) {
       setMesasOcupadas(null);
-      setError(getApiErrorMessage(loadError, "cargar_opciones"));
+      setError(splitApiError(loadError).generalError);
     } finally {
       setOptionsLoading(false);
     }
@@ -280,14 +189,10 @@ export default function PedidosPage() {
     setSuccess("");
   }
 
-  function reportFailure(actionError, context) {
-    setSuccess("");
-    setError(getApiErrorMessage(actionError, context));
-  }
-
   async function createOrder(event) {
     event.preventDefault();
     clearNotices();
+    setCreateFieldErrors({});
     setCreating(true);
     try {
       await apiRequest("/pedidos/", {
@@ -310,13 +215,16 @@ export default function PedidosPage() {
       setPage(1);
       await Promise.all([loadPedidos(), loadOrderOptions()]);
     } catch (actionError) {
-      reportFailure(actionError, "crear_pedido");
+      const parsed = splitApiError(actionError, ["numero_mesa", "items"]);
+      setCreateFieldErrors(parsed.fieldErrors);
+      setError(parsed.generalError);
     } finally {
       setCreating(false);
     }
   }
 
   function updateOrderItem(id, field, value) {
+    setCreateFieldErrors((current) => omitFields(current, "items"));
     setNewOrder((current) => ({
       ...current,
       items: current.items.map((item) => (item.id === id ? { ...item, [field]: value } : item)),
@@ -324,6 +232,7 @@ export default function PedidosPage() {
   }
 
   function addOrderItem() {
+    setCreateFieldErrors((current) => omitFields(current, "items"));
     setNewOrder((current) => ({
       ...current,
       items: [
@@ -334,6 +243,7 @@ export default function PedidosPage() {
   }
 
   function removeOrderItem(id) {
+    setCreateFieldErrors((current) => omitFields(current, "items"));
     setNewOrder((current) => ({
       ...current,
       items: current.items.filter((item) => item.id !== id),
@@ -348,11 +258,14 @@ export default function PedidosPage() {
         method: "PATCH",
         body: JSON.stringify({ estado }),
       });
-      if (!ACTIVE_STATES.has(estado)) setPropinaPedidoId(null);
+      if (!ACTIVE_STATES.has(estado)) {
+        setPropinaPedidoId(null);
+        setTipFieldErrors({});
+      }
       setSuccess(`Pedido #${order.id_pedido}: ${STATE_LABELS[estado].toLowerCase()}.`);
       await Promise.all([loadPedidos(), loadOrderOptions()]);
     } catch (actionError) {
-      reportFailure(actionError, "cambiar_estado");
+      setError(splitApiError(actionError).generalError);
     } finally {
       setPendingOrderId(null);
     }
@@ -361,15 +274,15 @@ export default function PedidosPage() {
   function beginTipEdit(order) {
     const subtotal = sumSubtotal(order);
     const currentRate = subtotal > 0 ? (Number(order.propina) / subtotal) * 100 : 0;
-    setPorcentajePropina(
-      Math.min(20, Math.max(0, currentRate)).toFixed(2),
-    );
+    setPorcentajePropina(Math.min(20, Math.max(0, currentRate)).toFixed(2));
+    setTipFieldErrors({});
     setPropinaPedidoId(order.id_pedido);
     clearNotices();
   }
 
   async function saveTip(order) {
     clearNotices();
+    setTipFieldErrors({});
     setPendingOrderId(order.id_pedido);
     try {
       await apiRequest(`/pedidos/${order.id_pedido}/propina/`, {
@@ -377,10 +290,13 @@ export default function PedidosPage() {
         body: JSON.stringify({ porcentaje_propina: Number(porcentajePropina).toFixed(2) }),
       });
       setPropinaPedidoId(null);
+      setTipFieldErrors({});
       setSuccess(`Propina del pedido #${order.id_pedido} actualizada.`);
       await loadPedidos();
     } catch (actionError) {
-      reportFailure(actionError, "propina");
+      const parsed = splitApiError(actionError, ["porcentaje_propina"]);
+      setTipFieldErrors(parsed.fieldErrors);
+      setError(parsed.generalError);
     } finally {
       setPendingOrderId(null);
     }
@@ -395,7 +311,7 @@ export default function PedidosPage() {
       setSuccess(`Pedido #${order.id_pedido} eliminado.`);
       await Promise.all([loadPedidos(), loadOrderOptions()]);
     } catch (actionError) {
-      reportFailure(actionError, "eliminar_pedido");
+      setError(splitApiError(actionError).generalError);
     } finally {
       setPendingOrderId(null);
     }
@@ -450,8 +366,13 @@ export default function PedidosPage() {
             Mesa disponible
             <select
               required
+              className={createFieldErrors.numero_mesa ? "input-error" : undefined}
+              aria-invalid={Boolean(createFieldErrors.numero_mesa)}
               value={newOrder.numero_mesa}
-              onChange={(event) => setNewOrder({ ...newOrder, numero_mesa: event.target.value })}
+              onChange={(event) => {
+                setCreateFieldErrors((current) => omitFields(current, "numero_mesa"));
+                setNewOrder({ ...newOrder, numero_mesa: event.target.value });
+              }}
               disabled={creating || optionsLoading || mesasOcupadas === null || availableTables.length === 0}
             >
               <option value="" disabled>
@@ -461,6 +382,9 @@ export default function PedidosPage() {
                 <option key={mesa.numero} value={mesa.numero}>Mesa {mesa.numero} · {mesa.capacidad} personas</option>
               ))}
             </select>
+            {createFieldErrors.numero_mesa && (
+              <span className="field-error" role="alert">{createFieldErrors.numero_mesa}</span>
+            )}
           </label>
           <div className="order-items-heading">
             <h3>Detalle del pedido</h3>
@@ -473,6 +397,9 @@ export default function PedidosPage() {
               + Agregar plato
             </button>
           </div>
+          {createFieldErrors.items && (
+            <span className="field-error" role="alert">{createFieldErrors.items}</span>
+          )}
           <div className="order-item-list">
             {newOrder.items.map((item) => {
               const selectedCodes = new Set(
@@ -622,11 +549,11 @@ export default function PedidosPage() {
 
                   <div className="order-detail-wrap">
                     <h3>Detalle</h3>
-                    {order.detalles.length === 0 ? (
+                    {(order.detalles || []).length === 0 ? (
                       <p className="orders-help">Este pedido no tiene ítems asociados.</p>
                     ) : (
                       <div className="order-detail-list">
-                        {order.detalles.map((detail) => (
+                        {(order.detalles || []).map((detail) => (
                           <div className="order-detail-row" key={detail.id_detalle}>
                             <div>
                               <span className="detail-name">{detail.nombre_plato}</span>
@@ -666,9 +593,19 @@ export default function PedidosPage() {
                           max="20"
                           step="0.01"
                           required
+                          className={tipFieldErrors.porcentaje_propina ? "input-error" : undefined}
+                          aria-invalid={Boolean(tipFieldErrors.porcentaje_propina)}
                           value={porcentajePropina}
-                          onChange={(event) => setPorcentajePropina(event.target.value)}
+                          onChange={(event) => {
+                            setTipFieldErrors((current) => omitFields(current, "porcentaje_propina"));
+                            setPorcentajePropina(event.target.value);
+                          }}
                         />
+                        {tipFieldErrors.porcentaje_propina && (
+                          <span className="field-error" role="alert">
+                            {tipFieldErrors.porcentaje_propina}
+                          </span>
+                        )}
                       </label>
                       <span>% (máximo 20%)</span>
                       <button className="order-button order-button-primary" type="submit" disabled={isPending}>
@@ -677,7 +614,10 @@ export default function PedidosPage() {
                       <button
                         className="order-button order-button-light"
                         type="button"
-                        onClick={() => setPropinaPedidoId(null)}
+                        onClick={() => {
+                          setPropinaPedidoId(null);
+                          setTipFieldErrors({});
+                        }}
                       >
                         Cancelar
                       </button>

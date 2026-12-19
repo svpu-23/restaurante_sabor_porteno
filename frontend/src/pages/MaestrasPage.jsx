@@ -17,96 +17,39 @@ const TABS = [
   { id: "platos", label: "Platos" },
 ];
 
-function extractErrorDetail(data) {
-  if (!data) return "";
-  if (typeof data === "string") {
-    const clean = data.trim();
-    return clean && !clean.startsWith("<") ? clean : "";
-  }
-  if (typeof data !== "object" || Array.isArray(data)) return "";
-  if (typeof data.detail === "string" && data.detail.trim()) return data.detail.trim();
-  if (typeof data.mensaje === "string" && data.mensaje.trim()) return data.mensaje.trim();
-  if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
-    return data.non_field_errors.join(" ");
-  }
-  return Object.entries(data)
-    .map(([field, messages]) => {
-      const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
-      return `${field}: ${text}`;
-    })
+function splitApiError(apiError, knownFields = []) {
+  const fieldErrors = apiError?.fieldErrors && typeof apiError.fieldErrors === "object"
+    ? apiError.fieldErrors
+    : {};
+  const keys = Object.keys(fieldErrors);
+  const hasMapped = keys.some((key) => knownFields.includes(key));
+  const allMapped = keys.length > 0 && keys.every((key) => knownFields.includes(key));
+  const summary = Object.entries(fieldErrors)
+    .map(([campo, texto]) => `${campo}: ${texto}`)
     .join(" · ");
+  const message = apiError?.message || "No fue posible completar la solicitud.";
+  const isDuplicate = !message || message === summary;
+  const generalError = hasMapped && allMapped && isDuplicate && apiError?.status === 400
+    ? ""
+    : message;
+
+  return { fieldErrors, generalError };
 }
 
-function formatApiError(error, context = "") {
-  const status = error?.status;
-  const detail = extractErrorDetail(error?.data);
+function getFieldError(errors, ...keys) {
+  for (const key of keys) {
+    if (errors?.[key]) return errors[key];
+  }
+  return "";
+}
 
-  if (!status) {
-    return "No fue posible conectar con la API. Verifica que Django esté ejecutándose.";
+function omitFields(errors, ...keys) {
+  if (!keys.some((key) => errors[key])) return errors;
+  const next = { ...errors };
+  for (const key of keys) {
+    delete next[key];
   }
-  if (status === 400) {
-    return detail
-      ? `Error 400 (Validación): Revisa los datos ingresados. ${detail}`
-      : "Error 400 (Validación): Los datos enviados no son válidos.";
-  }
-  if (status === 401) {
-    return "Error 401 (No autorizado): Tu sesión expiró. Vuelve a iniciar sesión.";
-  }
-  if (status === 403) {
-    return detail
-      ? `Error 403 (Acceso denegado): ${detail}`
-      : "Error 403 (Acceso denegado): Se requiere rol Administrador o un token CSRF válido.";
-  }
-  if (status === 404) {
-    return detail
-      ? `Error 404 (No encontrado): ${detail}`
-      : "Error 404 (No encontrado): El registro solicitado ya no existe o la ruta no está disponible.";
-  }
-  if (status === 405) {
-    return "Error 405 (Método no permitido): El endpoint no admite la operación solicitada.";
-  }
-  if (status === 409) {
-    const lower = detail.toLowerCase();
-    if (
-      context === "eliminar_mesa"
-      || (lower.includes("mesa") && lower.includes("pedido"))
-    ) {
-      return `Error 409 · Regla R3 (Integridad referencial): ${
-        detail || "No se puede eliminar una mesa que tiene pedidos asociados."
-      }`;
-    }
-    if (
-      context === "eliminar_categoria"
-      || (lower.includes("categor") && lower.includes("plato"))
-    ) {
-      return `Error 409 · Regla R3 (Integridad referencial): ${
-        detail || "No se puede eliminar una categoría que tiene platos asociados."
-      }`;
-    }
-    if (
-      context === "eliminar_plato"
-      || (lower.includes("plato") && lower.includes("pedido"))
-    ) {
-      return `Error 409 · Regla R3 (Integridad referencial): ${
-        detail || "No se puede eliminar un plato que está incluido en pedidos."
-      }`;
-    }
-    if (lower.includes("mesa") && (lower.includes("activa") || lower.includes("ocupad"))) {
-      return `Error 409 · Regla R1 (Mesa activa): ${detail}`;
-    }
-    return `Error 409 · Regla de negocio / Integridad (R1–R3): ${
-      detail || "La operación entra en conflicto con un registro o regla existente."
-    }`;
-  }
-  if (status === 503) {
-    return detail
-      ? `Error 503 (Base de datos): ${detail}`
-      : "Error 503 (Base de datos): No fue posible comunicarse con Oracle FreeSQL.";
-  }
-  if (status >= 500) {
-    return "Error 500 (Servidor): Ocurrió un error interno controlado.";
-  }
-  return error?.message || "No fue posible completar la solicitud.";
+  return next;
 }
 
 async function fetchList(path) {
@@ -156,10 +99,16 @@ export default function MaestrasPage() {
 
   const [mesaForm, setMesaForm] = useState(EMPTY_MESA);
   const [editingMesa, setEditingMesa] = useState(null);
+  const [mesaErrors, setMesaErrors] = useState({});
+
   const [categoriaForm, setCategoriaForm] = useState(EMPTY_CATEGORIA);
   const [editingCategoria, setEditingCategoria] = useState(null);
+  const [categoriaErrors, setCategoriaErrors] = useState({});
+
   const [platoForm, setPlatoForm] = useState(EMPTY_PLATO);
   const [editingPlato, setEditingPlato] = useState(null);
+  const [platoErrors, setPlatoErrors] = useState({});
+
   const [filters, setFilters] = useState({
     categoria: "",
     disponible: "",
@@ -177,7 +126,7 @@ export default function MaestrasPage() {
     try {
       setMesas(await fetchList("/mesas/"));
     } catch (loadError) {
-      setError(formatApiError(loadError, "cargar_mesas"));
+      setError(splitApiError(loadError).generalError);
     } finally {
       setLoadingMesas(false);
     }
@@ -188,7 +137,7 @@ export default function MaestrasPage() {
     try {
       setCategorias(await fetchList("/categorias/"));
     } catch (loadError) {
-      setError(formatApiError(loadError, "cargar_categorias"));
+      setError(splitApiError(loadError).generalError);
     } finally {
       setLoadingCategorias(false);
     }
@@ -209,7 +158,7 @@ export default function MaestrasPage() {
       if (requestId === platosRequestId.current) setPlatos(results);
     } catch (loadError) {
       if (requestId === platosRequestId.current) {
-        setError(formatApiError(loadError, "cargar_platos"));
+        setError(splitApiError(loadError).generalError);
       }
     } finally {
       if (requestId === platosRequestId.current) setLoadingPlatos(false);
@@ -231,15 +180,18 @@ export default function MaestrasPage() {
     setSuccess("");
   }
 
-  function reportFailure(actionError, context) {
-    setSuccess("");
-    setError(formatApiError(actionError, context));
+  function clearAllFieldErrors() {
+    setMesaErrors({});
+    setCategoriaErrors({});
+    setPlatoErrors({});
   }
 
   async function saveMesa(event) {
     event.preventDefault();
     clearNotices();
+    setMesaErrors({});
     setSaving(true);
+
     const payload = {
       capacidad: Number(mesaForm.capacidad),
       activa: mesaForm.activa,
@@ -265,7 +217,10 @@ export default function MaestrasPage() {
       setSuccess(editingMesa ? "Mesa actualizada correctamente." : "Mesa creada correctamente.");
       await loadMesas();
     } catch (actionError) {
-      reportFailure(actionError, "guardar_mesa");
+      const knownFields = editingMesa ? ["capacidad", "activa"] : ["numero", "capacidad", "activa"];
+      const parsed = splitApiError(actionError, knownFields);
+      setMesaErrors(parsed.fieldErrors);
+      setError(parsed.generalError);
     } finally {
       setSaving(false);
     }
@@ -273,6 +228,7 @@ export default function MaestrasPage() {
 
   function editMesa(mesa) {
     clearNotices();
+    setMesaErrors({});
     setEditingMesa(mesa);
     setMesaForm({
       numero: String(mesa.numero),
@@ -284,6 +240,7 @@ export default function MaestrasPage() {
   async function deleteMesa(mesa) {
     if (!window.confirm(`¿Eliminar la mesa ${mesa.numero}?`)) return;
     clearNotices();
+    setMesaErrors({});
     setDeletingId(String(mesa.numero));
     try {
       await apiRequest(recordPath("/mesas/", mesa.numero), { method: "DELETE" });
@@ -294,7 +251,7 @@ export default function MaestrasPage() {
       }
       await loadMesas();
     } catch (actionError) {
-      reportFailure(actionError, "eliminar_mesa");
+      setError(splitApiError(actionError).generalError);
     } finally {
       setDeletingId("");
     }
@@ -303,6 +260,7 @@ export default function MaestrasPage() {
   async function saveCategoria(event) {
     event.preventDefault();
     clearNotices();
+    setCategoriaErrors({});
     setSaving(true);
     const payload = { nombre: categoriaForm.nombre.trim() };
 
@@ -327,7 +285,9 @@ export default function MaestrasPage() {
       );
       await loadCategorias();
     } catch (actionError) {
-      reportFailure(actionError, "guardar_categoria");
+      const parsed = splitApiError(actionError, ["nombre"]);
+      setCategoriaErrors(parsed.fieldErrors);
+      setError(parsed.generalError);
     } finally {
       setSaving(false);
     }
@@ -335,6 +295,7 @@ export default function MaestrasPage() {
 
   function editCategoria(categoria) {
     clearNotices();
+    setCategoriaErrors({});
     setEditingCategoria(categoria);
     setCategoriaForm({ nombre: categoria.nombre });
   }
@@ -342,6 +303,7 @@ export default function MaestrasPage() {
   async function deleteCategoria(categoria) {
     if (!window.confirm(`¿Eliminar la categoría "${categoria.nombre}"?`)) return;
     clearNotices();
+    setCategoriaErrors({});
     setDeletingId(String(categoria.id_categoria));
     try {
       await apiRequest(recordPath("/categorias/", categoria.id_categoria), {
@@ -354,7 +316,7 @@ export default function MaestrasPage() {
       }
       await loadCategorias();
     } catch (actionError) {
-      reportFailure(actionError, "eliminar_categoria");
+      setError(splitApiError(actionError).generalError);
     } finally {
       setDeletingId("");
     }
@@ -363,6 +325,7 @@ export default function MaestrasPage() {
   async function savePlato(event) {
     event.preventDefault();
     clearNotices();
+    setPlatoErrors({});
     setSaving(true);
     const payload = {
       codigo: platoForm.codigo.trim(),
@@ -389,7 +352,12 @@ export default function MaestrasPage() {
       setSuccess(editingPlato ? "Plato actualizado correctamente." : "Plato creado correctamente.");
       await loadPlatos();
     } catch (actionError) {
-      reportFailure(actionError, "guardar_plato");
+      const parsed = splitApiError(
+        actionError,
+        ["codigo", "nombre", "precio", "id_categoria", "categoria", "disponible"],
+      );
+      setPlatoErrors(parsed.fieldErrors);
+      setError(parsed.generalError);
     } finally {
       setSaving(false);
     }
@@ -397,6 +365,7 @@ export default function MaestrasPage() {
 
   function editPlato(plato) {
     clearNotices();
+    setPlatoErrors({});
     setEditingPlato(plato);
     setPlatoForm({
       codigo: plato.codigo,
@@ -410,6 +379,7 @@ export default function MaestrasPage() {
   async function deletePlato(plato) {
     if (!window.confirm(`¿Eliminar el plato "${plato.nombre}" (${plato.codigo})?`)) return;
     clearNotices();
+    setPlatoErrors({});
     setDeletingId(plato.codigo);
     try {
       await apiRequest(recordPath("/platos/", plato.codigo), { method: "DELETE" });
@@ -420,11 +390,13 @@ export default function MaestrasPage() {
       }
       await loadPlatos();
     } catch (actionError) {
-      reportFailure(actionError, "eliminar_plato");
+      setError(splitApiError(actionError).generalError);
     } finally {
       setDeletingId("");
     }
   }
+
+  const platoCategoriaError = getFieldError(platoErrors, "id_categoria", "categoria");
 
   return (
     <section className="masters-page">
@@ -448,6 +420,7 @@ export default function MaestrasPage() {
             aria-controls={`panel-${tab.id}`}
             onClick={() => {
               clearNotices();
+              clearAllFieldErrors();
               setActiveTab(tab.id);
             }}
           >
@@ -520,14 +493,22 @@ export default function MaestrasPage() {
             <form className="master-form" onSubmit={saveMesa}>
               {!editingMesa && (
                 <label>
-                  Número <span className="optional-label">(opcional)</span>
+                  <span>Número <span className="optional-label">(opcional)</span></span>
                   <input
                     type="number"
                     min="1"
+                    className={mesaErrors.numero ? "input-error" : undefined}
+                    aria-invalid={Boolean(mesaErrors.numero)}
                     value={mesaForm.numero}
-                    onChange={(event) => setMesaForm({ ...mesaForm, numero: event.target.value })}
+                    onChange={(event) => {
+                      setMesaErrors((current) => omitFields(current, "numero"));
+                      setMesaForm({ ...mesaForm, numero: event.target.value });
+                    }}
                     placeholder="Asignar automáticamente"
                   />
+                  {mesaErrors.numero && (
+                    <span className="field-error" role="alert">{mesaErrors.numero}</span>
+                  )}
                 </label>
               )}
               <label>
@@ -536,19 +517,35 @@ export default function MaestrasPage() {
                   type="number"
                   min="1"
                   required
+                  className={mesaErrors.capacidad ? "input-error" : undefined}
+                  aria-invalid={Boolean(mesaErrors.capacidad)}
                   value={mesaForm.capacidad}
-                  onChange={(event) => setMesaForm({ ...mesaForm, capacidad: event.target.value })}
+                  onChange={(event) => {
+                    setMesaErrors((current) => omitFields(current, "capacidad"));
+                    setMesaForm({ ...mesaForm, capacidad: event.target.value });
+                  }}
                 />
+                {mesaErrors.capacidad && (
+                  <span className="field-error" role="alert">{mesaErrors.capacidad}</span>
+                )}
               </label>
               <label>
                 Estado
                 <select
+                  className={mesaErrors.activa ? "input-error" : undefined}
+                  aria-invalid={Boolean(mesaErrors.activa)}
                   value={String(mesaForm.activa)}
-                  onChange={(event) => setMesaForm({ ...mesaForm, activa: event.target.value === "true" })}
+                  onChange={(event) => {
+                    setMesaErrors((current) => omitFields(current, "activa"));
+                    setMesaForm({ ...mesaForm, activa: event.target.value === "true" });
+                  }}
                 >
                   <option value="true">Activa</option>
                   <option value="false">Inactiva</option>
                 </select>
+                {mesaErrors.activa && (
+                  <span className="field-error" role="alert">{mesaErrors.activa}</span>
+                )}
               </label>
               <div className="master-form-actions">
                 <button className="master-button master-button-primary" type="submit" disabled={saving}>
@@ -561,6 +558,7 @@ export default function MaestrasPage() {
                     onClick={() => {
                       setEditingMesa(null);
                       setMesaForm(EMPTY_MESA);
+                      setMesaErrors({});
                     }}
                   >
                     Cancelar
@@ -626,9 +624,17 @@ export default function MaestrasPage() {
                   type="text"
                   maxLength="100"
                   required
+                  className={categoriaErrors.nombre ? "input-error" : undefined}
+                  aria-invalid={Boolean(categoriaErrors.nombre)}
                   value={categoriaForm.nombre}
-                  onChange={(event) => setCategoriaForm({ nombre: event.target.value })}
+                  onChange={(event) => {
+                    setCategoriaErrors((current) => omitFields(current, "nombre"));
+                    setCategoriaForm({ nombre: event.target.value });
+                  }}
                 />
+                {categoriaErrors.nombre && (
+                  <span className="field-error" role="alert">{categoriaErrors.nombre}</span>
+                )}
               </label>
               <label>
                 Descripción
@@ -654,6 +660,7 @@ export default function MaestrasPage() {
                     onClick={() => {
                       setEditingCategoria(null);
                       setCategoriaForm(EMPTY_CATEGORIA);
+                      setCategoriaErrors({});
                     }}
                   >
                     Cancelar
@@ -770,9 +777,17 @@ export default function MaestrasPage() {
                   maxLength="20"
                   required
                   disabled={Boolean(editingPlato)}
+                  className={platoErrors.codigo ? "input-error" : undefined}
+                  aria-invalid={Boolean(platoErrors.codigo)}
                   value={platoForm.codigo}
-                  onChange={(event) => setPlatoForm({ ...platoForm, codigo: event.target.value })}
+                  onChange={(event) => {
+                    setPlatoErrors((current) => omitFields(current, "codigo"));
+                    setPlatoForm({ ...platoForm, codigo: event.target.value });
+                  }}
                 />
+                {platoErrors.codigo && (
+                  <span className="field-error" role="alert">{platoErrors.codigo}</span>
+                )}
               </label>
               {editingPlato && (
                 <p className="master-hint">
@@ -785,9 +800,17 @@ export default function MaestrasPage() {
                   type="text"
                   maxLength="100"
                   required
+                  className={platoErrors.nombre ? "input-error" : undefined}
+                  aria-invalid={Boolean(platoErrors.nombre)}
                   value={platoForm.nombre}
-                  onChange={(event) => setPlatoForm({ ...platoForm, nombre: event.target.value })}
+                  onChange={(event) => {
+                    setPlatoErrors((current) => omitFields(current, "nombre"));
+                    setPlatoForm({ ...platoForm, nombre: event.target.value });
+                  }}
                 />
+                {platoErrors.nombre && (
+                  <span className="field-error" role="alert">{platoErrors.nombre}</span>
+                )}
               </label>
               <label>
                 Precio
@@ -796,16 +819,29 @@ export default function MaestrasPage() {
                   min="0"
                   step="0.01"
                   required
+                  className={platoErrors.precio ? "input-error" : undefined}
+                  aria-invalid={Boolean(platoErrors.precio)}
                   value={platoForm.precio}
-                  onChange={(event) => setPlatoForm({ ...platoForm, precio: event.target.value })}
+                  onChange={(event) => {
+                    setPlatoErrors((current) => omitFields(current, "precio"));
+                    setPlatoForm({ ...platoForm, precio: event.target.value });
+                  }}
                 />
+                {platoErrors.precio && (
+                  <span className="field-error" role="alert">{platoErrors.precio}</span>
+                )}
               </label>
               <label>
                 Categoría
                 <select
                   required
+                  className={platoCategoriaError ? "input-error" : undefined}
+                  aria-invalid={Boolean(platoCategoriaError)}
                   value={platoForm.id_categoria}
-                  onChange={(event) => setPlatoForm({ ...platoForm, id_categoria: event.target.value })}
+                  onChange={(event) => {
+                    setPlatoErrors((current) => omitFields(current, "id_categoria", "categoria"));
+                    setPlatoForm({ ...platoForm, id_categoria: event.target.value });
+                  }}
                 >
                   <option value="" disabled>Selecciona una categoría</option>
                   {categorias.map((categoria) => (
@@ -814,16 +850,27 @@ export default function MaestrasPage() {
                     </option>
                   ))}
                 </select>
+                {platoCategoriaError && (
+                  <span className="field-error" role="alert">{platoCategoriaError}</span>
+                )}
               </label>
               <label>
                 Disponibilidad
                 <select
+                  className={platoErrors.disponible ? "input-error" : undefined}
+                  aria-invalid={Boolean(platoErrors.disponible)}
                   value={String(platoForm.disponible)}
-                  onChange={(event) => setPlatoForm({ ...platoForm, disponible: event.target.value === "true" })}
+                  onChange={(event) => {
+                    setPlatoErrors((current) => omitFields(current, "disponible"));
+                    setPlatoForm({ ...platoForm, disponible: event.target.value === "true" });
+                  }}
                 >
                   <option value="true">Disponible</option>
                   <option value="false">No disponible</option>
                 </select>
+                {platoErrors.disponible && (
+                  <span className="field-error" role="alert">{platoErrors.disponible}</span>
+                )}
               </label>
               <div className="master-form-actions">
                 <button
@@ -840,6 +887,7 @@ export default function MaestrasPage() {
                     onClick={() => {
                       setEditingPlato(null);
                       setPlatoForm(EMPTY_PLATO);
+                      setPlatoErrors({});
                     }}
                   >
                     Cancelar
