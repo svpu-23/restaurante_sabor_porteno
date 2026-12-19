@@ -1,10 +1,10 @@
-# Restaurante Sabor Porteño — BackEnd API REST (Grupo P13-C1-G06)
+# Restaurante Sabor Porteño — BackEnd API REST y Frontend React + Vite (Grupo P13-C1-G06)
 
-Sistema de gestión de pedidos, mesas y carta desarrollado en **Python 3**, **Django 5.2** y **Django REST Framework**, estructurado bajo **Arquitectura Hexagonal (Puertos y Adaptadores)**. Usa Oracle FreeSQL (`negocio`) para los datos del restaurante y SQLite (`default`) para autenticación, sesiones y administración de Django.
+Sistema de gestión de pedidos, mesas y carta desarrollado en **Python 3**, **Django 5.2** y **Django REST Framework**, estructurado bajo **Arquitectura Hexagonal (Puertos y Adaptadores)**, junto con un cliente web en **React + Vite**. Usa Oracle FreeSQL (`negocio`) para los datos del restaurante y SQLite (`default`) para autenticación, sesiones y administración de Django.
 
 **Integrantes:**
-* Benjamín Ignacio Baeza Castillo
-* Vicente Alfonso Sepúlveda Quintanilla
+- Benjamín Ignacio Baeza Castillo
+- Vicente Alfonso Sepúlveda Quintanilla
 
 ---
 
@@ -17,6 +17,16 @@ restaurante/
 ├── infrastructure/       # Modelos ORM (managed=False), repositorios, router y di.py
 ├── adaptadores/          # API REST: serializadores, vistas, permisos y autenticación
 └── management/commands/  # Comandos init_roles e init_datos_demo
+
+frontend/
+├── .env.example          # Plantilla de variables de entorno para Vite
+├── package.json          # Dependencias y scripts (dev, build)
+├── vite.config.js        # Configuración de Vite (puerto 5173, host y proxy /api)
+└── src/
+    ├── api/client.js     # Cliente fetch con CSRF, cookies HttpOnly y fieldErrors
+    ├── context/          # AuthContext (sesión, rol y logout)
+    ├── pages/            # LoginPage, MaestrasPage, PedidosPage y ReportesPage
+    └── styles.css        # Estilos globales y estados de error por campo
 ```
 
 ---
@@ -25,9 +35,10 @@ restaurante/
 
 ### Requisitos
 
-* Python 3.11 o superior.
-* Acceso a un esquema Oracle FreeSQL para las tablas de negocio.
-* Git.
+- Python 3.11 o superior.
+- Node.js (LTS) y `npm` (para el frontend React + Vite).
+- Acceso a un esquema Oracle FreeSQL para las tablas de negocio.
+- Git.
 
 1. **Clonar el repositorio y entrar a la carpeta:**
 
@@ -70,6 +81,10 @@ DB_PORT=1521
 DB_SERVICE=servicio_freesql
 DB_USER=usuario_oracle
 DB_PASSWORD=clave_oracle
+ALLOWED_HOSTS=127.0.0.1,localhost,testserver
+CORS_ALLOW_ALL_ORIGINS=False
+CORS_ALLOWED_ORIGINS=http://localhost:5173,[http://127.0.0.1:5173](http://127.0.0.1:5173)
+CSRF_TRUSTED_ORIGINS=http://localhost:5173,[http://127.0.0.1:5173](http://127.0.0.1:5173)
 ```
 
 Reemplazar los valores de ejemplo por los datos reales del esquema. Mantener `.env` fuera del repositorio; no subir credenciales.
@@ -96,15 +111,92 @@ python manage.py init_datos_demo
 python manage.py runserver
 ```
 
+### 2.1. Configuración y ejecución del frontend (React + Vite)
+
+Con el backend Django corriendo en `http://127.0.0.1:8000` (Terminal 1), abre una **segunda terminal** en la raíz del proyecto:
+
+1. **Entrar a la carpeta del frontend:**
+
+```bash
+cd frontend
+```
+
+2. **Crear el archivo de entorno a partir de `frontend/.env.example`:**
+
+En Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+En Linux o macOS:
+
+```bash
+cp .env.example .env
+```
+
+`frontend/.env.example` define:
+
+```dotenv
+VITE_API_URL=/api
+```
+
+El proyecto usa el proxy de `frontend/vite.config.js`, que redirige `/api` hacia `http://127.0.0.1:8000` con `changeOrigin: false`. De esta forma el navegador mantiene un mismo origen para el frontend y la API, permitiendo el uso correcto de cookies `HttpOnly` y `X-CSRFToken`. Si en algún entorno se consume la API de forma directa (`VITE_API_URL=http://127.0.0.1:8000/api`), los orígenes `http://localhost:5173` y `http://127.0.0.1:5173` ya están habilitados en `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` (tanto en `.env.example` como por defecto en `settings.py`).
+
+3. **Instalar dependencias:**
+
+```bash
+npm install
+```
+
+4. **Levantar el servidor de desarrollo de Vite:**
+
+```bash
+npm run dev
+```
+
+5. **Abrir en el navegador:**
+
+Ingresar a `http://127.0.0.1:5173` (o `http://localhost:5173`).
+
+> **Compilación y archivos ignorados:** para generar el build de producción ejecutar `npm run build` dentro de `frontend/`. Los archivos/carpetas `frontend/.env`, `frontend/node_modules/` y `frontend/dist/` están en `.gitignore` y no deben subirse al repositorio (solo se mantiene `frontend/.env.example`).
+
+#### Acceso en red local / cualquier IP (presentación)
+
+Para que otros equipos o celulares en la misma red Wi-Fi puedan ingresar durante una presentación sin editar la IP en `CSRF_TRUSTED_ORIGINS`:
+
+1. En el `.env` local de la raíz (no subir a GitHub ni modificar `.env.example`), activar temporalmente:
+
+```dotenv
+ALLOWED_HOSTS=*
+CORS_ALLOW_ALL_ORIGINS=True
+```
+
+*(Por seguridad con cookies de sesión, `CORS_ALLOW_ALL_ORIGINS` permanece en `False` por defecto).*
+
+2. Levantar el backend escuchando en todas las interfaces (Terminal 1):
+
+```bash
+python manage.py runserver 0.0.0.0:8000
+```
+
+3. Levantar Vite expuesto a la red (Terminal 2, dentro de `frontend/`):
+
+```bash
+npm run dev -- --host 0.0.0.0
+```
+
+4. Consultar la dirección IPv4 del equipo (en Windows con `ipconfig`) y abrir `http://<TU_IPV4>:5173` desde otro dispositivo en la misma red. Si no carga, revisar que el Firewall de Windows permita conexiones a `python.exe` y `node.exe` en la red actual.
+
 ---
 
 ## 3. Usuarios, roles y permisos
 
-* **Autenticación:** el endpoint `/api/auth/login/` emite un JWT que se almacena en la cookie `HttpOnly` `access_token`. Las operaciones de escritura autenticadas validan CSRF; enviar el token recibido desde `/api/auth/csrf/` o en la respuesta de inicio de sesión mediante el encabezado `X-CSRFToken`.
-* **Roles (grupos de Django):**
-  * **`Administrador`:** acceso de administración en `/admin/` para el usuario inicial `admin_porteno` (superusuario), y gestión de mesas, categorías, platos, pedidos y detalles.
-  * **`Garzon`:** lectura de mesas y carta; puede crear pedidos y avanzar sus estados operativos (`abierto -> en_cocina -> servido`). Recibe `403 Forbidden` si intenta cobrar (`pagado`), anular o eliminar pedidos, modificar la propina, gestionar mesas, categorías o platos, o consultar el reporte de ventas.
-* **Usuarios iniciales:** ejecutar `python manage.py init_roles` crea los grupos `Administrador` y `Garzon` y los usuarios `admin_porteno` y `garzon1`, asignados a sus respectivos roles.
+- **Autenticación:** el endpoint `/api/auth/login/` emite un JWT que se almacena en la cookie `HttpOnly` `access_token`. Las operaciones de escritura autenticadas validan CSRF; enviar el token recibido desde `/api/auth/csrf/` o en la respuesta de inicio de sesión mediante el encabezado `X-CSRFToken`.
+- **Roles (grupos de Django):**
+  - **`Administrador`:** acceso de administración en `/admin/` para el usuario inicial `admin_porteno` (superusuario), y gestión de mesas, categorías, platos, pedidos y detalles.
+  - **`Garzon`:** lectura de mesas y carta; puede crear pedidos y avanzar sus estados operativos (`abierto -> en_cocina -> servido`). Recibe `403 Forbidden` si intenta cobrar (`pagado`), anular o eliminar pedidos, modificar la propina, gestionar mesas, categorías o platos, o consultar el reporte de ventas.
+- **Usuarios iniciales:** ejecutar `python manage.py init_roles` crea los grupos `Administrador` y `Garzon` y los usuarios `admin_porteno` y `garzon1`, asignados a sus respectivos roles.
 
 ---
 
@@ -141,16 +233,16 @@ Para cambiar estado, `PATCH /api/pedidos/<id_pedido>/` recibe `{"estado": "en_co
 
 ## 5. Reglas de negocio implementadas (R1–R3)
 
-* **R1 — Pedido único activo por mesa:** una mesa activa solo puede tener un pedido en estado `abierto`, `en_cocina` o `servido`. Intentar crear otro pedido activo para esa mesa devuelve `409 Conflict`.
-* **R2 — Flujo de estados y creación atómica con detalle:** el pedido se crea junto con su lista de platos (`detalles`, compatible con `items`) dentro de `transaction.atomic(using="negocio")`. Las transiciones permitidas son `abierto -> en_cocina -> servido -> pagado`; se puede pasar a `anulado` desde cualquier estado no final. `pagado` y `anulado` son estados finales y solo el Administrador puede cobrar o anular; el garzón conserva las transiciones operativas hasta `servido`.
-* **R3 — Propina e integridad referencial:** la propina se calcula como porcentaje del subtotal y debe estar entre `0%` y `20%`. Se bloquea el borrado de mesas con pedidos, categorías con platos y platos incluidos en pedidos; estos conflictos devuelven `409 Conflict`.
+- **R1 — Pedido único activo por mesa:** una mesa activa solo puede tener un pedido en estado `abierto`, `en_cocina` o `servido`. Intentar crear otro pedido activo para esa mesa devuelve `409 Conflict`.
+- **R2 — Flujo de estados y creación atómica con detalle:** el pedido se crea junto con su lista de platos (`detalles`, compatible con `items`) dentro de `transaction.atomic(using="negocio")`. Las transiciones permitidas son `abierto -> en_cocina -> servido -> pagado`; se puede pasar a `anulado` desde cualquier estado no final. `pagado` y `anulado` son estados finales y solo el Administrador puede cobrar o anular; el garzón conserva las transiciones operativas hasta `servido`.
+- **R3 — Propina e integridad referencial:** la propina se calcula como porcentaje del subtotal y debe estar entre `0%` y `20%`. Se bloquea el borrado de mesas con pedidos, categorías con platos y platos incluidos en pedidos; estos conflictos devuelven `409 Conflict`.
 
 ---
 
 ## 6. Documentación del modelo
 
-* [Diccionario de datos y cardinalidades](docs/diccionario_datos.md)
-* [Bitácora de desarrollo](docs/bitacora.md)
+- [Diccionario de datos y cardinalidades](docs/diccionario_datos.md)
+- [Bitácora de desarrollo](docs/bitacora.md)
 
 La colección de Postman para probar autenticación, CRUD, pedidos, permisos y reporte está en `docs/postman/Sabor_Porteno_Semana5.postman_collection.json`. Antes de ejecutarla, configure las variables `admin_password` y `garzon_password` con las contraseñas que mostró `python manage.py init_roles`; estas contraseñas se generan de forma aleatoria al crear usuarios.
 
