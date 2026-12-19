@@ -1,14 +1,10 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
-from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
-
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
-BASE_DIR = Path(__file__).resolve().parent.parent
-
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -19,7 +15,11 @@ SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-cambia-esto-en-env")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
 
-ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost,testserver").split(",")
+    if host.strip()
+]
 
 
 # Application definition
@@ -131,7 +131,6 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
-
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": (
         "rest_framework.renderers.JSONRenderer",
@@ -150,27 +149,30 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "restaurante.adaptadores.exception_handler.custom_exception_handler",
 }
 
-CORS_ALLOWED_ORIGINS = list(
-    dict.fromkeys(
-        [
-            origin.strip()
-            for origin in os.getenv(
-                "CORS_ALLOWED_ORIGINS",
-                "http://localhost:5500,http://127.0.0.1:5500,http://localhost:3000",
-            ).split(",")
-            if origin.strip()
-        ]
-        + ["http://localhost:5173", "http://127.0.0.1:5173"]
-    )
+DEFAULT_FRONTEND_ORIGINS = (
+    "http://localhost:5173,"
+    "http://127.0.0.1:5173,"
+    "http://localhost:5500,"
+    "http://127.0.0.1:5500,"
+    "http://localhost:3000"
 )
-CORS_ALLOW_ALL_ORIGINS = DEBUG
+
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", DEFAULT_FRONTEND_ORIGINS).split(",")
+    if origin.strip()
+]
+# True solo en el .env local durante la presentación en red local (nunca en producción con cookies)
+CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "False").strip().lower() == "true"
 CORS_ALLOW_CREDENTIALS = True
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(hours=2),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
 }
+
 CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+    origin.strip()
+    for origin in os.getenv("CSRF_TRUSTED_ORIGINS", DEFAULT_FRONTEND_ORIGINS).split(",")
+    if origin.strip()
 ]
