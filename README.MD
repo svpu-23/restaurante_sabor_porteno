@@ -83,8 +83,8 @@ DB_USER=usuario_oracle
 DB_PASSWORD=clave_oracle
 ALLOWED_HOSTS=127.0.0.1,localhost,testserver
 CORS_ALLOW_ALL_ORIGINS=False
-CORS_ALLOWED_ORIGINS=http://localhost:5173,[http://127.0.0.1:5173](http://127.0.0.1:5173)
-CSRF_TRUSTED_ORIGINS=http://localhost:5173,[http://127.0.0.1:5173](http://127.0.0.1:5173)
+CORS_ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
+CSRF_TRUSTED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 ```
 
 Reemplazar los valores de ejemplo por los datos reales del esquema. Mantener `.env` fuera del repositorio; no subir credenciales.
@@ -111,55 +111,37 @@ python manage.py init_datos_demo
 python manage.py runserver
 ```
 
-### 2.1. Configuración y ejecución del frontend (React + Vite)
+### 2.1. Cómo ejecutar Backend y Frontend en local
 
-Con el backend Django corriendo en `http://127.0.0.1:8000` (Terminal 1), abre una **segunda terminal** en la raíz del proyecto:
-
-1. **Entrar a la carpeta del frontend:**
-
-```bash
-cd frontend
-```
-
-2. **Crear el archivo de entorno a partir de `frontend/.env.example`:**
-
-En Windows PowerShell:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-En Linux o macOS:
-
-```bash
-cp .env.example .env
-```
-
-`frontend/.env.example` define:
+Primero copia el `.env.example` de la raíz del proyecto a `.env` y verifica que contenga estos orígenes, sin `/` al final:
 
 ```dotenv
-VITE_API_URL=/api
+CORS_ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
+CSRF_TRUSTED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 ```
 
-El proyecto usa el proxy de `frontend/vite.config.js`, que redirige `/api` hacia `http://127.0.0.1:8000` con `changeOrigin: false`. De esta forma el navegador mantiene un mismo origen para el frontend y la API, permitiendo el uso correcto de cookies `HttpOnly` y `X-CSRFToken`. Si en algún entorno se consume la API de forma directa (`VITE_API_URL=http://127.0.0.1:8000/api`), los orígenes `http://localhost:5173` y `http://127.0.0.1:5173` ya están habilitados en `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` (tanto en `.env.example` como por defecto en `settings.py`).
+Completa además las credenciales de Oracle FreeSQL y Django según corresponda.
 
-3. **Instalar dependencias:**
+**Terminal 1 — Backend (Django):** desde la raíz del proyecto, activa el entorno virtual y levanta el servidor en el puerto `8000`:
 
-```bash
+```powershell
+.\entorno\Scripts\Activate.ps1
+py manage.py runserver
+```
+
+**Terminal 2 — Frontend (React + Vite):** desde la raíz del proyecto, entra a `frontend`, instala dependencias la primera vez y levanta Vite en el puerto `5173`:
+
+```powershell
+cd frontend
 npm install
-```
-
-4. **Levantar el servidor de desarrollo de Vite:**
-
-```bash
 npm run dev
 ```
 
-5. **Abrir en el navegador:**
+Vite usa el proxy de `frontend/vite.config.js` para enviar `/api` a Django en `http://127.0.0.1:8000`. Abre la aplicación en `http://127.0.0.1:5173` y mantén ese mismo host; no mezcles `127.0.0.1` con `localhost`. Así se mantiene consistente el origen de las cookies `HttpOnly` y la validación CSRF. Para iniciar sesión están disponibles los usuarios de prueba `admin_porteno` y `garzon1`, creados con `python manage.py init_roles`; usa las contraseñas configuradas o generadas al ejecutar ese comando.
 
-Ingresar a `http://127.0.0.1:5173` (o `http://localhost:5173`).
+Para generar el build de producción, ejecuta `npm run build` dentro de `frontend/`.
 
-> **Compilación y archivos ignorados:** para generar el build de producción ejecutar `npm run build` dentro de `frontend/`. Los archivos/carpetas `frontend/.env`, `frontend/node_modules/` y `frontend/dist/` están en `.gitignore` y no deben subirse al repositorio (solo se mantiene `frontend/.env.example`).
+> **Archivos ignorados:** los archivos/carpetas `frontend/.env`, `frontend/node_modules/` y `frontend/dist/` están en `.gitignore` y no deben subirse al repositorio (solo se mantiene `frontend/.env.example`).
 
 #### Acceso en red local / cualquier IP (presentación)
 
